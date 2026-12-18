@@ -122,6 +122,22 @@ struct TestCache {
         try Data(batch).write(to:records)
         _ = cache.providers(in:db,usage:usage)
         precondition(usage.turns.isEmpty)
+        let missing = """
+        {"schemaVersion":7,"environmentId":"\(target)","threadId":"\(thread)","snapshot":{"projection":{
+          "thread":{"id":"\(thread)","title":"Hidden"},"attempts":[{"id":"a","runId":"r"}],
+          "runs":[{"id":"r","modelSelection":{"model":"gemini-4-neon"}}],
+          "providerThreads":[{"id":"p","driver":"antigravity","providerInstanceId":"ag"}],
+          "providerTurns":[{"id":"done","providerThreadId":"p","completedAt":"2026-01-01T12:00:10.000Z",
+            "turnTokenUsage":{"usageStatus":"unavailable","models":["gemini-4-neon-high"]}},
+            {"id":"ongoing","providerThreadId":"p","startedAt":"2026-01-01T12:00:15.000Z","runAttemptId":"a"},
+            {"id":"ongoing","providerThreadId":"p","startedAt":"2026-01-01T12:00:15.000Z","runAttemptId":"a"}]}}}
+        """
+        batch += fragment(1,entry(8,[1] + Array(missing.utf8),key:key))
+        try Data(batch).write(to:records)
+        _ = cache.providers(in:db,usage:usage)
+        precondition(usage.turns.count == 2 && usage.turns.allSatisfy { $0.input == nil && $0.title.isEmpty })
+        precondition(usage.turns[0].completed != nil && usage.turns[0].model == "gemini-4-neon-high")
+        precondition(usage.turns[1].completed == nil && usage.turns[1].model == "gemini-4-neon")
         log += fragment(1,entry(2,nil))
         try Data(log).write(to:file)
         precondition(cache.providers(in:directory) == nil)

@@ -162,14 +162,42 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             const ag = JSON.parse(json).find(p => p.remote && p.driver === "antigravity");
             const weekly = ag.usageLimits.windows[1];
             window.receiveThreads(JSON.stringify({rows:[],windows:[{instance:ag.instanceId,id:weekly.id,
-                reset:weekly.resetsAt,checked:ag.usageLimits.checkedAt,threads:[
+                reset:weekly.resetsAt,checked:ag.usageLimits.checkedAt,
+                coverage:{counted:3,partial:0,unavailable:4,unfinished:6},threads:[
                     {title:"First",tokens:80,cost:0.1},{title:"Second",tokens:40,cost:0.2}]}]}));
             document.querySelector('#threadStrip [data-rate="cost"]').click();
-            const tip = document.querySelector(".Personal .track.attributed .shareTip");
+            const weeklyTrack = () => document.querySelectorAll(".Personal .track")[1];
+            const tip = weeklyTrack().querySelector(".shareTip");
             if (!tip || !tip.textContent.includes("Est. USD") ||
                 !tip.querySelector(".shareEntry").textContent.includes("Second") ||
                 [...tip.querySelectorAll(".shareEntry b")].map(b => b.textContent).join(",") !== "$0.20,$0.10")
                 throw new Error("Missing linked Antigravity per-thread prices");
+            const verify = side => {
+                const track = weeklyTrack();
+                const quota = track.querySelector(".unattributed");
+                if (!quota || quota.style.width !== "81%" || quota.style[side] !== "0px" ||
+                    quota.querySelector(".segment") || track.querySelectorAll(".cachedSplit .segment").length !== 2 ||
+                    !track.getAttribute("aria-label").includes("Unattributed usage") ||
+                    !track.textContent.includes("4 unavailable · 6 unfinished"))
+                    throw new Error("Thread shares must stay separate from quota");
+            };
+            verify("right");
+            if (!tip.querySelector(".cachedTotal").textContent.includes("$0.30") ||
+                !document.querySelector(".Personal .track .quotaNote") ||
+                !document.querySelector(".Personal .track").textContent.includes("No matching thread totals") ||
+                document.querySelectorAll(".Personal .track")[2].querySelector(".unattributed"))
+                throw new Error("Incorrect cache total or no-usage state");
+            weeklyTrack().dispatchEvent(new Event("pointerover",{bubbles:true}));
+            tip.style.display = "block";
+            const bounds = tip.getBoundingClientRect();
+            if (bounds.top < 0 || bounds.bottom > innerHeight || bounds.right > innerWidth)
+                throw new Error("Clipped linked usage tip");
+            document.querySelector('#used').click();
+            document.querySelector('#threadStrip [data-rate="tokens"]').click();
+            verify("left");
+            if (!weeklyTrack().querySelector(".shareEntry").textContent.includes("First"))
+                throw new Error("Token ranking failed");
+            document.querySelector('#remaining').click();
             document.querySelector('.Personal button').click();
             if (document.querySelector("#personal-openai").options.length !== 2 ||
                 !document.querySelector("#personal-openai").options[1].disabled)

@@ -154,7 +154,18 @@ import SQLite3
                        model:"gemini-4-neon-" + $0,tier:"",completed:"2026-01-01T12:00:25.000Z",
                        input:70,cached:50,writes:0,output:10)
         }
-        let gemini = try reader.report(now:now,windows:google,personal:linked)
+        func gap(_ time: String, finished: Bool = true, model: String = "gemini-4-neon") -> CachedTurn {
+            CachedTurn(thread:"unknown",title:"",instance:"personal/test/ag",driver:"antigravity",
+                       model:model,tier:"",completed:finished ? time : nil,
+                       input:nil,cached:0,writes:0,output:nil,started:time)
+        }
+        let gaps = [gap("2026-01-01T12:00:25.000Z"),gap("2026-01-01T12:00:30.000Z",finished:false),
+                    gap("2026-01-01T12:00:31.000Z",model:"claude"),gap("2026-01-01T12:00:36.000Z"),
+                    gap("2026-01-01T12:00:09.000Z",finished:false)]
+        let gemini = try reader.report(now:now,windows:google,personal:linked + gaps)
+        precondition(gemini.windows[0].coverage?.unavailable == 0 && gemini.windows[0].coverage?.counted == 1)
+        let cached = gemini.windows[1].coverage!
+        precondition(cached.counted == 2 && cached.unavailable == 1 && cached.unfinished == 1)
         precondition(gemini.windows.map { $0.threads.count } == [1,2])
         for window in gemini.windows {
             for share in window.threads { precondition(abs(share.cost! - 0.1) < 1e-9) }

@@ -2,10 +2,13 @@ import Foundation
 
 // T3 desktop also stores partial thread snapshots for connected environments.
 // Decode only identifiers, titles, model selection, timestamps and settled
-// usage. Ignore messages, tool results and all other projection fields.
+// usage or missing counters. Ignore messages, tool results and other fields.
 struct CachedTurn: Equatable {
-    let thread, title, instance, driver, model, tier, completed: String
-    let input, cached, writes, output: Int
+    let thread, title, instance, driver, model, tier: String
+    let completed: String?
+    let input: Int?, cached: Int, writes: Int, output: Int?
+    var started: String?
+    var partial = false
 }
 
 struct PersonalProjection: Decodable {
@@ -20,9 +23,10 @@ struct PersonalProjection: Decodable {
                 struct Usage: Decodable {
                     let inputTokens, cachedInputTokens, cacheCreationTokens, outputTokens: Int?
                     let models: [String]?
+                    let usageStatus: String?
                 }
                 let id, providerThreadId: String
-                let completedAt, model, runAttemptId: String?
+                let startedAt, completedAt, model, runAttemptId: String?
                 let turnTokenUsage: Usage?
             }
             struct Run: Decodable {
@@ -66,18 +70,24 @@ struct PersonalProjection: Decodable {
         let prefix = "personal/\(environment)/"
         var seen = Set<String>()
         return p.providerTurns.compactMap { turn in
-            guard let usage = turn.turnTokenUsage, let input = usage.inputTokens, let output = usage.outputTokens,
-                  input >= 0, output >= 0, input < 1 << 45, output < 1 << 45,
-                  let end = turn.completedAt, seen.insert(turn.id).inserted,
+            guard turn.completedAt != nil || turn.startedAt != nil, seen.insert(turn.id).inserted,
                   let source = p.providerThreads.first(where: { $0.id == turn.providerThreadId }),
                   source.ownerNodeId == nil, ["codex","antigravity"].contains(source.driver) else { return nil }
+            let usage = turn.turnTokenUsage
+            let valid = turn.completedAt != nil && usage?.usageStatus != "unavailable" &&
+                (0..<(1 << 45)).contains(usage?.inputTokens ?? -1) &&
+                (0..<(1 << 45)).contains(usage?.outputTokens ?? -1)
+            // Missing counters are evidence of a gap, never zero-cost usage.
+            guard valid || source.driver == "antigravity" else { return nil }
             let run = p.attempts.first { $0.id == turn.runAttemptId }?.runId
             let selection = p.runs.first { $0.id == run }?.modelSelection
-            let model = usage.models?.first ?? turn.model ?? selection?.model ?? ""
-            return CachedTurn(thread:prefix + thread, title:p.thread.title, instance:prefix + source.providerInstanceId,
+            let model = usage?.models?.first ?? turn.model ?? selection?.model ?? ""
+            return CachedTurn(thread:prefix + thread, title:valid ? p.thread.title : "", instance:prefix + source.providerInstanceId,
                               driver:source.driver, model:model, tier:selection?.options?.compactMap(\.tier).first ?? "",
-                              completed:end, input:input, cached:usage.cachedInputTokens ?? 0,
-                              writes:usage.cacheCreationTokens ?? 0, output:output)
+                              completed:turn.completedAt, input:valid ? usage?.inputTokens : nil,
+                              cached:usage?.cachedInputTokens ?? 0, writes:usage?.cacheCreationTokens ?? 0,
+                              output:valid ? usage?.outputTokens : nil, started:turn.startedAt,
+                              partial:usage?.usageStatus == "partial")
         }
     }
 }
