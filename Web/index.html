@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Usage Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="limits.js"></script>
+  <script defer src="attribution.js"></script>
+  <script defer src="dashboard.js"></script>
+  <script defer src="threads.js"></script>
+</head>
+<body>
+  <header>
+    <h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M4 19v-7M12 19V4"/><path stroke="#67d6bc" d="M20 19V9"/></svg>Usage</h1>
+    <span id="status">Reading T3 Code…</span>
+    <div class="switch">
+      <button id="remaining" aria-pressed="true">Remaining</button>
+      <button id="used" aria-pressed="false">Used</button>
+    </div>
+    <nav>
+      <button data-icon="refresh" id="refresh" title="Reload T3 cache (⌘R)"></button>
+      <button data-icon="settings" id="settings" title="Manage accounts"></button>
+      <i></i>
+      <button data-icon="monitor" id="monitor" title="Choose a display for full screen"></button>
+      <button data-icon="expand" id="expand" title="Toggle full screen (⌃⌘F)"></button>
+    </nav>
+  </header>
+  <main id="board"></main>
+  <aside id="threadStrip" hidden aria-label="Thread usage on this Mac">
+    <div class="threadControls">
+      <button id="showThreads" aria-label="View thread usage on this Mac">
+        <span>Threads ↗</span><small id="threadCount"></small>
+      </button>
+      <div class="switch rateSwitch" role="group" aria-label="Thread rate">
+        <button data-rate="tokens" aria-pressed="true">Tokens/min</button>
+        <button data-rate="cost" aria-pressed="false" title="Estimated USD at T3’s cached API prices">Cost/min</button>
+      </div>
+    </div>
+    <div id="threadCards"></div>
+  </aside>
+  <footer>
+    <div id="next"></div>
+    <span id="legend"><i></i> Window pace</span>
+    <time></time>
+  </footer>
+  <dialog id="accounts">
+    <div class="title"><h2>Accounts</h2><button data-close data-icon="close" title="Close"></button></div>
+    <p id="sourceHelp"></p>
+    <p>Usage Dashboard is unofficial. T3 Tools, Inc. does not maintain, sponsor or endorse it.</p>
+    <div id="mappings"></div>
+    <p>Antigravity identifies the T3 instance only. Assign a local instance to Work only after signing in to your work Google account.</p>
+    <div class="actions"><button id="t3">Show T3 Code ↗</button><button id="rescan">Rescan</button><button class="primary" id="save">Save</button></div>
+  </dialog>
+  <dialog id="displays">
+    <div class="title"><h2>Full screen on</h2><button data-close data-icon="close" title="Close"></button></div>
+    <div id="choices"></div>
+  </dialog>
+  <dialog id="threadDetails" aria-labelledby="threadTitle">
+    <div class="title"><h2 id="threadTitle">Thread usage</h2><div id="detailSwitch"></div><button data-close data-icon="close" title="Close"></button></div>
+    <p id="threadSummary"></p>
+    <div class="threadTable">
+      <div class="threadRow threadHead"><span>Thread / model</span><span id="rateHeading">Tokens/min</span><span>In/min</span><span>Out/min</span><span>Latest turn</span><span>Input</span><span>Cached</span><span>Output</span><span>Total tokens</span><span class="costColumn">Total cost</span></div>
+      <div id="threadRows"></div>
+    </div>
+    <p>Input includes cached reads. Total counts input and output once. Hover for exact counts.</p>
+    <p>Rates cover the last 60 seconds. T3 confirms token totals after each turn. A dash means usage or pricing is unavailable.</p>
+    <p id="costHelp" hidden>Cost/min and total cost use T3’s cached API prices in USD. ≥ marks a partial total. Subscription charges can differ. In/min and Out/min always show tokens.</p>
+  </dialog>
+</body>
+</html>

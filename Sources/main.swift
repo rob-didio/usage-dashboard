@@ -1,0 +1,200 @@
+import AppKit
+import WebKit
+
+extension NSScreen {
+    var displayID: String {
+        guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue()
+        else { return localizedName }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+}
+
+@MainActor
+final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+    private var window: NSWindow!
+    private var web: WKWebView!
+    private var pendingScreen: NSScreen?
+    private let defaults = UserDefaults.standard
+    private let cache = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".t3/caches", isDirectory: true)
+    private lazy var monitor = CacheMonitor(local: cache) { [weak self] value in
+        DispatchQueue.main.async { self?.display(value) }
+    }
+    private lazy var threads = ThreadMonitor { [weak self] data in
+        DispatchQueue.main.async {
+            self?.web.callAsyncJavaScript("window.receiveThreads(data)", arguments:["data":data],
+                                          in:nil, in:.page, completionHandler:nil)
+        }
+    }
+    private var personalMac: UUID? {
+        UUID(uuidString: defaults.string(forKey: "personalMac") ?? "")
+    }
+    private var fullscreen: Bool { window.styleMask.contains(.fullScreen) }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let args = CommandLine.arguments
+        if let flag = args.firstIndex(of: "--personal-mac"), flag + 1 < args.count,
+           let id = UUID(uuidString: args[flag + 1]) {
+            defaults.set(id.uuidString, forKey: "personalMac")
+        }
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        let menu = NSMenu()
+        let appMenu = NSMenu()
+        menu.addItem(withTitle: "App", action: nil, keyEquivalent: "").submenu = appMenu
+        appMenu.addItem(withTitle: "Hide Usage Dashboard", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit Usage Dashboard", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let viewMenu = NSMenu(title: "View")
+        menu.addItem(withTitle: "View", action: nil, keyEquivalent: "").submenu = viewMenu
+        viewMenu.addItem(withTitle: "Personal Source…", action: #selector(configureSource), keyEquivalent: "")
+        viewMenu.addItem(withTitle: "Reload T3 Data", action: #selector(refresh), keyEquivalent: "r")
+        viewMenu.addItem(withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
+                         keyEquivalent: "f").keyEquivalentModifierMask = [.control, .command]
+        viewMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        NSApp.mainMenu = menu
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.add(self, name: "dashboard")
+        web = WKWebView(frame: .zero, configuration: config)
+        web.navigationDelegate = self
+        web.underPageBackgroundColor = NSColor(white: 0.07, alpha: 1)
+        let saved = NSScreen.screens.first { $0.displayID == defaults.string(forKey: "display") }
+        guard let screen = saved ?? NSScreen.main else { NSApp.terminate(nil); return }
+        window = NSWindow(contentRect: centered(on: screen),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        window.minSize = NSSize(width: 520, height: 440)
+        window.title = "Usage Dashboard"
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.contentView = web
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        let page = Bundle.main.url(forResource: "index", withExtension: "html")!
+        web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        if saved != nil && defaults.bool(forKey: "fullScreen") {
+            // AppKit can relocate the first window during activation.
+            DispatchQueue.main.async { self.show(on: screen) }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake(_:)),
+            name: NSWorkspace.didWakeNotification, object: nil)
+    }
+
+    private func centered(on screen: NSScreen) -> NSRect {
+        let frame = screen.visibleFrame
+        let width = min(frame.width * 0.94, 1280), height = min(frame.height * 0.90, 820)
+        return NSRect(x: frame.midX - width / 2, y: frame.midY - height / 2, width: width, height: height)
+    }
+
+    private func show(on screen: NSScreen) {
+        if fullscreen {
+            if window.screen != screen {
+                pendingScreen = screen
+                window.toggleFullScreen(nil)
+            }
+        } else {
+            window.setFrame(centered(on: screen), display: true)
+            window.toggleFullScreen(nil)
+        }
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        defaults.set(true, forKey: "fullScreen")
+        defaults.set(window.screen?.displayID, forKey: "display")
+        refresh()
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        defaults.set(false, forKey: "fullScreen")
+        if let screen = pendingScreen {
+            pendingScreen = nil
+            DispatchQueue.main.async { self.show(on: screen) }
+        }
+        refresh()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { refresh() }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+
+    @objc private func configureSource() {
+        let alert = NSAlert()
+        alert.messageText = "Personal source"
+        alert.informativeText = "Enter a linked T3 environment ID to use its locally cached limits and thread usage. Clear the field for local accounts only."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+        field.stringValue = personalMac?.uuidString.lowercased() ?? ""
+        field.placeholderString = "T3 environment ID"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        while alert.runModal() == .alertFirstButtonReturn {
+            let input = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !input.isEmpty && UUID(uuidString: input) == nil {
+                alert.informativeText = "Use a valid environment UUID or clear the field."
+                continue
+            }
+            defaults.set(UUID(uuidString: input)?.uuidString, forKey: "personalMac")
+            refresh()
+            break
+        }
+    }
+
+    @objc private func wake(_ notification: Notification) { refresh() }
+
+    @objc func refresh() {
+        monitor.refresh(environment: personalMac)
+    }
+
+    private func display(_ value: CacheMonitor.Snapshot) {
+        guard value.environment == personalMac else { return }
+        threads.refresh(windows:value.windows, personal:value.personalTurns)
+        let screens = NSScreen.screens.map {
+            ["id": $0.displayID, "name": $0.localizedName, "size": "\(Int($0.frame.width)) × \(Int($0.frame.height))"]
+        }
+        let payload: [String: Any] = [
+            "data": value.data, "failed": !value.localAvailable,
+            "personalMac": personalMac?.uuidString ?? "", "snapshot": value.remoteAvailable,
+            "settings": defaults.string(forKey: "settings") ?? "{}",
+            "screens": screens, "screen": window.screen?.displayID ?? "", "fullscreen": fullscreen
+        ]
+        web.callAsyncJavaScript("window.receive(payload)", arguments: ["payload": payload],
+                                in: nil, in: .page, completionHandler: nil)
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let body = message.body as? [String: String] else { return }
+        switch body["action"] {
+        case "save":
+            if let value = body["value"] { defaults.set(value, forKey: "settings") }
+        case "refresh": refresh()
+        case "fullscreen": window.toggleFullScreen(nil)
+        case "display":
+            if let screen = NSScreen.screens.first(where: { $0.displayID == body["value"] }) {
+                show(on: screen)
+            }
+        case "t3":
+            // Only switch windows. Never launch a client or submit work to it.
+            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.t3tools.t3code").first {
+                app.activate(options: [])
+            } else {
+                let alert = NSAlert()
+                alert.messageText = "T3 Code is not running"
+                alert.informativeText = "Open T3 Code separately to manage your providers."
+                alert.runModal()
+            }
+        default: break
+        }
+    }
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = Dashboard()
+    app.delegate = delegate
+    app.setActivationPolicy(.regular)
+    app.run()
+}
