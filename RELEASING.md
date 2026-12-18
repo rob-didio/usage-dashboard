@@ -12,10 +12,15 @@ The repository contains all source, tests, build tools and documentation. Each r
 ```sh
 tag=v1.0.0
 python3 Tools/release.py --staged --tag "$tag"
-(cd .build && shasum -a 256 -c "usage-dashboard-$tag-source.zip.sha256")
+python3 -m Tools.package_app
+(cd .build && shasum -a 256 -c Usage-Dashboard-macOS.zip.sha256 "usage-dashboard-$tag-source.zip.sha256")
 ```
 
-Extract the ZIP into a fresh directory. Confirm that it builds and passes `make test` and `make layout` there. Review the generated notes and create the annotated tag once.
+The app packager builds in a fresh directory from the reviewed inputs. It combines Apple Silicon and Intel builds, ad hoc signs the universal bundle, then checks the extracted ZIP for both architectures, the signature, executable permissions and the exact resource set. The app has no Developer ID signature or notarization. Include that limitation and first-open instructions in every release.
+
+Keep the app asset name `Usage-Dashboard-macOS.zip` stable so the README download always points to the latest version. Link to the specific tag's ZIP in each changelog entry.
+
+Extract the source ZIP into a fresh directory. Confirm that it builds and passes `make test` and `make layout` there. Review the generated notes and create the annotated tag once.
 
 ```sh
 git tag -a "$tag" -m "Usage Dashboard $tag"
@@ -31,6 +36,6 @@ git push origin main
 git push origin "refs/tags/$tag"
 ```
 
-GitHub Actions runs the source checks, unit tests and signature verification. An annotated version tag that matches the app version and changelog creates a **draft** GitHub release with a versioned source ZIP and SHA-256 checksum. The WebKit layout check runs locally because it needs a graphical session.
+GitHub Actions runs the source checks, unit tests and signature verification. An annotated version tag that matches the app version and changelog creates a **draft** GitHub release with the universal app ZIP, a versioned source ZIP and a SHA-256 checksum for each. The WebKit layout check runs locally because it needs a graphical session.
 
-Review the draft, download its two attached files into one folder and run `shasum -a 256 -c usage-dashboard-v1.0.0-source.zip.sha256` there, substituting the current version. The checksum covers the attached ZIP. GitHub's automatic source archives are generated separately. Publish the draft after review.
+Review the draft. Download both ZIPs and both checksum files into one folder and run the checksum command above from that folder without the `cd .build` step. GitHub's automatic source archives are generated separately. Publish the draft after review.

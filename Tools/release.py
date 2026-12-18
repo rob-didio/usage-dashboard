@@ -19,7 +19,7 @@ Sources/CacheMonitor.swift Sources/EnvironmentCache.swift Sources/ModelRates.swi
 Sources/PersonalUsage.swift Sources/Provider.swift Sources/ThreadUsage.swift
 Tests/Cache.swift Tests/Layout.swift Tests/Threads.swift
 Tests/attribution.test.js Tests/limits.test.js Tests/test_release.py
-Tools/Icon.swift Tools/release.py
+Tools/Icon.swift Tools/release.py Tools/package_app.py
 Web/attribution.js Web/dashboard.js Web/index.html Web/limits.js Web/style.css Web/threads.js
 """.split()
 

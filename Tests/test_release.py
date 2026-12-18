@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zipfile
 
-from Tools import release
+from Tools import package_app, release
 
 
 class DistributionTests(unittest.TestCase):
@@ -77,3 +77,35 @@ class DistributionTests(unittest.TestCase):
             page.write_text(value)
             with self.assertRaises(ValueError):
                 release.collect(self.root)
+
+    def test_app_bundle_rejects_private_or_changed_files(self):
+        app = self.root / package_app.APP
+        resources = app / "Contents/Resources"
+        resources.mkdir(parents=True)
+        for name, data in self.files.items():
+            if name.startswith("Web/") or name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+                (resources / Path(name).name).write_bytes(data)
+        (app / "Contents/Info.plist").write_bytes(self.files["Sources/Info.plist"])
+        for name in [package_app.BINARY, "Contents/_CodeSignature/CodeResources",
+                     "Contents/Resources/Dashboard.icns"]:
+            path = app / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b"fixture")
+        package_app.bundle_files(app, self.files)
+        extra = resources / "debug.log"
+        extra.write_text("excluded")
+        with self.assertRaises(ValueError):
+            package_app.bundle_files(app, self.files)
+        extra.unlink()
+        extra.symlink_to(resources / "LICENSE")
+        with self.assertRaises(ValueError):
+            package_app.bundle_files(app, self.files)
+        extra.unlink()
+        binary = app / package_app.BINARY
+        binary.write_bytes(b"/" + b"Users/fixture")
+        with self.assertRaises(ValueError):
+            package_app.bundle_files(app, self.files)
+        binary.write_bytes(b"fixture")
+        (resources / "index.html").write_text("changed after review")
+        with self.assertRaises(ValueError):
+            package_app.bundle_files(app, self.files)

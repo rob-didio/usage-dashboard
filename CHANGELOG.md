@@ -2,7 +2,9 @@
 
 ## 1.0.0 - 2026-12-18
 
-First source release for macOS 14 and later. Download the source ZIP, extract it and run `make build` on the destination Mac. The included README covers account selection, linked environments and migration.
+[Download the Mac app](https://github.com/rob-didio/usage-dashboard/releases/download/v1.0.0/Usage-Dashboard-macOS.zip) for macOS 14 or later. The same download works on Apple Silicon and Intel. Unzip it, drag **Usage Dashboard.app** to **Applications** and open it. No compiler or developer tools are needed.
+
+This build is ad hoc signed and has no Apple notarization. If macOS cannot verify the developer, confirm the download came from this repository. If you trust it, try opening the app once, then use **System Settings → Privacy & Security → Open Anyway** for Usage Dashboard. See [Apple's guidance](https://support.apple.com/en-us/102445). Stop if macOS reports damage or malware.
 
 - Track subscription limits, window pace and reset times across Work and Personal accounts.
 - Review local thread token counts, live rates and estimated API costs from cached prices.

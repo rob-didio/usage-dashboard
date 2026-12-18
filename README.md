@@ -12,7 +12,19 @@ The dashboard also shows thread activity and estimated API costs using records T
 
 ## Download and install
 
-Use **macOS 14 or later** and Apple Command Line Tools for Xcode with the macOS 14 SDK or newer, Swift 5.9 or newer, Make, iconutil and codesign. A full Xcode installation with the corresponding tools also works. For readings, use T3 Code desktop under the same macOS user with its standard data locations.
+**[Download Usage Dashboard for Mac](https://github.com/rob-didio/usage-dashboard/releases/latest/download/Usage-Dashboard-macOS.zip)** · macOS 14 or later · Apple Silicon and Intel
+
+1. Double-click `Usage-Dashboard-macOS.zip` in Finder to extract **Usage Dashboard.app**.
+2. Drag the app into **Applications** and open it. No developer tools are needed.
+3. For usage readings, set up T3 Code desktop under the same macOS user with its standard data locations. Follow [Configure accounts](#configure-accounts) below.
+
+The app is ad hoc signed and has no Apple notarization. If macOS cannot verify the developer, check that you downloaded it from this project's [GitHub releases](https://github.com/rob-didio/usage-dashboard/releases). If you trust the download, try opening it once, then use **System Settings → Privacy & Security → Open Anyway** for Usage Dashboard. Follow [Apple's guidance](https://support.apple.com/en-us/102445). Stop if macOS reports that the app is damaged or malicious.
+
+For an optional integrity check, download the matching `.zip.sha256` asset into the same folder as the ZIP and run `shasum -a 256 -c Usage-Dashboard-macOS.zip.sha256` there.
+
+## Build from source
+
+Use **macOS 14 or later** and Apple Command Line Tools for Xcode with the macOS 14 SDK or newer, Swift 5.9 or newer, Make, iconutil and codesign. A full Xcode installation with the corresponding tools also works.
 
 1. For a stable version, open **Releases** on GitHub and download the versioned source ZIP. **Code → Download ZIP** gives you the current branch. Extract it to a writable folder. The folder containing `Makefile` is the project root.
 2. If the developer tools are missing, run `xcode-select --install` in Terminal and finish the installer.
@@ -25,7 +37,7 @@ Use **macOS 14 or later** and Apple Command Line Tools for Xcode with the macOS 
 
 4. In Finder, copy **Usage Dashboard.app** to the Applications folder in your home folder. Create that folder if needed. Open the copy from Finder or Spotlight. For a temporary development build, `make run` opens the app in `.build` directly.
 
-The build generates the icon from SVG and signs the app locally with an ad hoc signature. It targets the architecture reported by `uname -m`. Build on each destination Mac in a native Terminal session. This project supplies source only, with no notarized installer or universal binary. If macOS blocks an unfamiliar build, verify its origin and rebuild from trusted source. Leave system security settings enabled.
+The development build generates the icon from SVG, targets the architecture reported by `uname -m` and signs the app locally with an ad hoc signature.
 
 ## Configure accounts
 
@@ -92,11 +104,11 @@ macOS preferences under `local.usage-dashboard.mac` store account assignments an
 
 ## Update or move to another Mac
 
-- **Update on this Mac** by building a fresh source folder, quitting the old app and replacing the app in Applications. The same bundle identifier keeps your preferences. Run one copy at a time.
-- **Move to another Mac** with just the source. Build again, sign in through T3 on the destination, reconnect any linked environment in T3 and repeat account and display selection. Recheck identifiers after migration. The dashboard has no separate history to transfer. Local thread history depends on records available to T3 on that Mac.
+- **Update on this Mac** by downloading the latest app ZIP, quitting the old app and replacing the app in Applications. The same bundle identifier keeps your preferences. Run one copy at a time.
+- **Move to another Mac** by downloading the same universal app. Sign in through T3 on the destination, reconnect any linked environment in T3 and repeat account and display selection. Recheck identifiers after migration. The dashboard has no separate history to transfer. Local thread history depends on records available to T3 on that Mac.
 - **Keep private data local.** Leave credentials, pairing material, preferences, provider logs, databases, caches and `.build` out of the transfer. If macOS migrated preferences automatically, review the saved source and every assignment before relying on the readings.
 
-## Test and package source
+## Test and package
 
 Run from the project root. The default tests use synthetic data. No live provider login is required.
 
@@ -105,6 +117,7 @@ Run from the project root. The default tests use synthetic data. No live provide
 | `make test` | Build and run Swift fixtures and JavaScript tests. Requires Node.js 20+ for the tests. |
 | `make layout` | Exercise bundled WebKit with synthetic data at eight sizes in a logged-in graphical session. Snapshots stay under `.build`. |
 | `python3 -m unittest discover -s Tests` | Test the source packaging and privacy checks with Python 3.9+ and its standard library. |
+| `python3 -m Tools.package_app` | Build and verify the universal app ZIP and SHA-256 checksum in `.build`. |
 | `python3 Tools/release.py --zip` | Check the reviewed file list and write `.build/usage-dashboard-source.zip` from the current working files. |
 | `python3 Tools/release.py --staged` | Before committing, verify that the entire Git index exactly matches the checked files, including file modes. |
 
