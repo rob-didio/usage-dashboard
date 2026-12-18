@@ -10,6 +10,11 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+# Only these two reviewed, metadata-free fixture captures can enter source ZIPs.
+SCREENSHOTS = {
+    "assets/dashboard.png": "2fc88d90d5bd72927578752f0304afa915006b323d7765623178732cb65a5f4f",
+    "assets/threads.png": "28b6318b092ba8db6560a050d12efb7acf5b8384756ee37e02e585bf570bc845",
+}
 # Review additions here. Never recurse through the checkout or export Git refs.
 FILES = """
 .github/workflows/release.yml .gitignore AGENTS.md CHANGELOG.md CONTRIBUTING.md
@@ -19,9 +24,9 @@ Sources/CacheMonitor.swift Sources/EnvironmentCache.swift Sources/ModelRates.swi
 Sources/PersonalUsage.swift Sources/Provider.swift Sources/ThreadUsage.swift
 Tests/Cache.swift Tests/Layout.swift Tests/Threads.swift
 Tests/attribution.test.js Tests/limits.test.js Tests/test_release.py
-Tools/Icon.swift Tools/release.py Tools/package_app.py
+Tools/Icon.swift Tools/release.py Tools/package_app.py Tools/prepare_release.py
 Web/attribution.js Web/dashboard.js Web/index.html Web/limits.js Web/style.css Web/threads.js
-""".split()
+""".split() + list(SCREENSHOTS)
 
 # Conservative tripwires for accidental pastes. Diagnostics never echo matches.
 CHECKS = {
@@ -45,6 +50,11 @@ def collect(root):
         if any((root / part).is_symlink() for part in Path(name).parents) or path.is_symlink() or not path.is_file():
             raise ValueError(f"{name}: missing or unsafe source file")
         data = path.read_bytes()
+        if name in SCREENSHOTS:
+            if hashlib.sha256(data).hexdigest() != SCREENSHOTS[name]:
+                raise ValueError(f"{name}: screenshot changed, review for private data")
+            files[name] = data
+            continue
         if b"\0" in data:
             raise ValueError(f"{name}: unexpected binary")
         rules = CHECKS.copy()

@@ -6,7 +6,7 @@ Keep the dashboard offline. Follow [AGENTS.md](AGENTS.md) for every runtime path
 
 ## Report a problem
 
-Describe the macOS and T3 versions, what you expected, and the smallest steps that reproduce the problem. Omit account and environment IDs, local paths, thread names, prompts, raw logs, databases, preferences and credentials. Reproduce screenshots with synthetic data.
+Describe the macOS and T3 versions, what you expected, and the smallest steps that reproduce the problem. Omit account and environment IDs, local paths, thread names, prompts, raw logs, databases, preferences and credentials. Reproduce screenshots with synthetic data. Before updating the README images, remove image metadata, review all visible text and update only the matching SHA-256 values in `Tools/release.py`. Other PNGs stay ignored.
 
 ## Check a change
 

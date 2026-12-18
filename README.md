@@ -1,12 +1,24 @@
-<img src="assets/icon.svg" width="68" height="68" alt="">
+<h1 align="center"><img src="assets/icon.svg" width="42" height="42" alt=""> Usage Dashboard</h1>
 
-# Usage Dashboard
+<p align="center">
+  Keep subscription limits, reset times and live thread costs in view on a second screen.<br>
+  <strong><a href="https://github.com/rob-didio/usage-dashboard/releases/latest/download/Usage-Dashboard-macOS.zip">Download for Mac</a></strong> · macOS 14+ · Apple Silicon and Intel
+</p>
 
-**Usage Dashboard is an unofficial macOS companion for T3 Code.** T3 Tools, Inc. does not maintain, sponsor or endorse this project.
+<p align="center">
+  <img src="assets/dashboard.png" width="100%" alt="Work and Personal quotas for Claude, OpenAI and Antigravity with reset countdowns and three active threads">
+</p>
 
-Usage Dashboard was built for a small second screen so you can keep an always-on view of your usage without switching away from your work. A glance tells you how much of your subscription limit is left and when it resets.
+<details>
+<summary>See thread usage and estimated costs</summary>
 
-The dashboard also shows thread activity and estimated API costs using records T3 has already saved. One Mac and one supported account are enough to get started.
+<img src="assets/threads.png" width="100%" alt="Thread details showing token rates, cached input, output and estimated costs for three active and two recent threads">
+
+</details>
+
+*Both screenshots use sample data.*
+
+**Usage Dashboard is an unofficial macOS companion for T3 Code.** T3 Tools, Inc. does not maintain, sponsor or endorse this project. One Mac and one supported account are enough to get started.
 
 **The dashboard uses zero additional AI tokens.** Startup, refresh, background checks and error recovery use local reads and calculations. The app never submits prompts, starts agent turns, fetches prices or contacts a provider. It needs no API keys, web server or package manager.
 

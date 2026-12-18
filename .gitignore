@@ -32,6 +32,8 @@ IndexedDB/
 *.plist
 !Sources/Info.plist
 *.png
+!/assets/dashboard.png
+!/assets/threads.png
 *.jpg
 *.jpeg
 *.heic

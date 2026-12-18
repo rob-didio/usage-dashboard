@@ -2,11 +2,12 @@
 import hashlib
 from pathlib import Path
 import plistlib
+import subprocess
 import tempfile
 import unittest
 import zipfile
 
-from Tools import package_app, release
+from Tools import package_app, prepare_release, release
 
 
 class DistributionTests(unittest.TestCase):
@@ -35,6 +36,42 @@ class DistributionTests(unittest.TestCase):
                 self.assertTrue(package.read("usage-dashboard/" + name) == data)
         first = archive.read_bytes()
         self.assertTrue(first == release.archive(self.root, checked).read_bytes())
+
+    def test_only_reviewed_screenshots_allowed(self):
+        (self.root / "assets/dashboard.png").write_bytes(b"private replacement")
+        with self.assertRaisesRegex(ValueError, "screenshot changed"):
+            release.collect(self.root)
+
+    def test_version_increment(self):
+        for bump, expected in [("patch", "1.9.10"), ("minor", "1.10.0"), ("major", "2.0.0")]:
+            self.assertEqual(prepare_release.next_version("1.9.9", bump), expected)
+        for version in ["1.02.0", "1.0", "1.2.3-rc1", "v1.2.3"]:
+            with self.assertRaises(ValueError):
+                prepare_release.next_version(version, "patch")
+
+    def test_manual_release_prepares_only_metadata(self):
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.root)
+        git("init", "-q")
+        git("add", "--force", "--", *self.files)
+        original = plistlib.loads(self.files["Sources/Info.plist"])
+        summary = "Improve the settings panel"
+        tag = prepare_release.prepare(self.root, "patch", summary)
+        updated = release.collect(self.root)
+        self.assertEqual({name for name in updated if self.files[name] != updated[name]},
+                         {"CHANGELOG.md", "Sources/Info.plist"})
+        info = plistlib.loads(updated["Sources/Info.plist"])
+        self.assertEqual(info["CFBundleVersion"], str(int(original["CFBundleVersion"]) + 1))
+        self.assertEqual("v" + info["CFBundleShortVersionString"], tag)
+        notes = release.release_notes(updated, tag)
+        self.assertIn(summary, notes)
+        self.assertIn("/download/" + tag + "/" + package_app.ZIP, notes)
+        self.assertEqual(git("tag", "--list"), b"")
+        git("restore", "--worktree", "--", "Sources/Info.plist", "CHANGELOG.md")
+        git("update-ref", "refs/tags/" + tag, git("write-tree").decode().strip())
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            prepare_release.prepare(self.root, "patch", "")
+        self.assertEqual(self.files, release.collect(self.root))
 
     def test_symlinks_rejected(self):
         path = self.root / "README.md"

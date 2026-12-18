@@ -1,16 +1,35 @@
-name: Check and package
+name: Check and release
 
 on:
   pull_request:
   push:
     branches: [main]
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version increment
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+        required: true
+      mode:
+        description: "Draft creates a tag. Verify only tests. Publish goes live."
+        type: choice
+        options: [draft, verify, publish]
+        default: draft
+        required: true
+      summary:
+        description: Optional one-line description of the changes (public)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
   check:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -22,31 +41,73 @@ jobs:
       - run: make test
       - run: codesign --verify --deep --strict ".build/Usage Dashboard.app"
 
-  draft:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: check
+  release:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag')
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 30
+    concurrency:
+      group: release
+      cancel-in-progress: false
     permissions:
       contents: write
+    env:
+      MODE: ${{ inputs.mode || 'draft' }}
     steps:
+      - name: Require main for manual releases
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Select main to cut a release"; exit 1; }
+          case "$MODE" in verify|draft|publish) ;; *) exit 1 ;; esac
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify annotated tag, version and release contents
+      - name: Prepare version or verify pushed tag
+        env:
+          BUMP: ${{ inputs.bump }}
+          RELEASE_SUMMARY: ${{ inputs.summary }}
         run: |
-          test "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = tag
-          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$(git rev-parse HEAD)"
-          python3 Tools/release.py --staged --tag "$GITHUB_REF_NAME"
-      - name: Build and verify universal Mac app
-        run: python3 -m Tools.package_app
-      - name: Create draft for maintainer review
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag=$(python3 -m Tools.prepare_release "$BUMP")
+            git add -- Sources/Info.plist CHANGELOG.md
+          else
+            tag="$GITHUB_REF_NAME"
+            test "$(git cat-file -t "refs/tags/$tag")" = tag
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$(git rev-parse HEAD)"
+          fi
+          python3 Tools/release.py --staged --tag "$tag"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - run: python3 -m unittest discover -s Tests
+      - run: make test
+      - name: Build and verify both archives
+        run: |
+          python3 -m Tools.package_app
+          python3 Tools/release.py --staged
+          cd .build
+          shasum -a 256 -c Usage-Dashboard-macOS.zip.sha256 "usage-dashboard-$TAG-source.zip.sha256"
+          echo "Verified $TAG ($MODE)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit and push version and annotated tag together
+        if: github.event_name == 'workflow_dispatch' && inputs.mode != 'verify'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          zip=".build/usage-dashboard-${GITHUB_REF_NAME}-source.zip"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Release Usage Dashboard $TAG"
+          git tag -a "$TAG" -m "Usage Dashboard $TAG"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --atomic origin \
+            HEAD:refs/heads/main "refs/tags/$TAG"
+      - name: Create GitHub release
+        if: github.event_name == 'push' || inputs.mode != 'verify'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip=".build/usage-dashboard-${TAG}-source.zip"
           app=".build/Usage-Dashboard-macOS.zip"
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft --title "Usage Dashboard $GITHUB_REF_NAME" \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --title "Usage Dashboard $TAG" \
             --notes-file .build/release-notes.md "$app" "$app.sha256" "$zip" "$zip.sha256"
+          if [[ "$MODE" == publish ]]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          fi
+          echo "[Manage releases]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases)" >> "$GITHUB_STEP_SUMMARY"
