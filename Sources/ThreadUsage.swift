@@ -141,6 +141,7 @@ final class ThreadReader {
         let groups = Dictionary(grouping:rows, by: \.thread)
         rates.update(directory:directory, models:Set(rows.map(\.model) + personal.map(\.model)))
         var shares = windows.map { _ in [String:ThreadShare]() }
+        var coverage = windows.map { _ in TurnCoverage() }
         var seen = Set<String>(), watching = Set<String>()
         defer { logs = logs.filter { watching.contains($0.key) } }
         var result = [ThreadUsage]()
@@ -153,6 +154,22 @@ final class ThreadReader {
                     let w = windows[i]
                     return turn.start <= w.end && (turn.running || turn.end >= w.start) &&
                         w.matches(instance:turn.instance, driver:turn.driver, model:turn.model)
+                }
+                // Antigravity has no per-request log here. A turn crossing
+                // the window boundary cannot be split from its final total.
+                if turn.driver == "antigravity" {
+                    for i in matching {
+                        let window = windows[i]
+                        if turn.running || turn.end > window.end {
+                            if turn.start >= window.start { coverage[i].unfinished += 1 }
+                        } else if turn.start < window.start || turn.tokens == nil {
+                            coverage[i].unavailable += 1
+                        } else if turn.partial {
+                            coverage[i].partial += 1
+                        } else {
+                            coverage[i].counted += 1
+                        }
+                    }
                 }
                 let rate = rates[turn.model, turn.driver]
                 let live = turn.running || turn.end > since
@@ -223,20 +240,29 @@ final class ThreadReader {
                     totalCost:totalCost, costPartial:partial || costPartial))
             }
         }
-        // Remote snapshots have settled usage only. Scope them by exact
-        // environment and instance, and use completion time for each turn.
+        // Only settled remote counters contribute to costs. For snapshots
+        // without an end time, count the gap in the window where it started.
         for turn in personal {
+            guard let time = turn.completed ?? turn.started else { continue }
             for i in windows.indices {
                 let w = windows[i]
-                guard w.instance.hasPrefix("personal/"), turn.completed >= w.start, turn.completed <= w.end,
+                guard w.instance.hasPrefix("personal/"), time >= w.start, time <= w.end,
                       w.matches(instance:turn.instance, driver:turn.driver, model:turn.model) else { continue }
-                let tokens = Tokens(input:turn.input, cached:turn.cached, output:turn.output)
+                guard turn.completed != nil else { coverage[i].unfinished += 1; continue }
+                guard let input = turn.input, let output = turn.output else {
+                    coverage[i].unavailable += 1
+                    continue
+                }
+                if turn.partial { coverage[i].partial += 1 } else { coverage[i].counted += 1 }
+                let tokens = Tokens(input:input, cached:turn.cached, output:output)
                 guard tokens.total > 0 else { continue }
                 let value = rates[turn.model, turn.driver]?.cost(tokens:tokens, writes:turn.writes, tier:turn.tier, perRequest:false)
                 shares[i][turn.thread,default:ThreadShare(title:turn.title)].add(tokens.total,value)
             }
         }
-        return ThreadReport(rows:result, windows:windows.indices.map { WindowUsage(windows[$0],shares:shares[$0]) })
+        return ThreadReport(rows:result, windows:windows.indices.map {
+            WindowUsage(windows[$0],shares:shares[$0],coverage:coverage[$0])
+        })
     }
 }
 

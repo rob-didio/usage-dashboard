@@ -208,6 +208,16 @@ select { background: var(--bg); color: var(--text); padding: .5em; border-color:
 .attributed .pace { pointer-events: none; }
 .segments { position:absolute; inset-block:0; display:flex; border-radius:2rem; overflow:hidden; }
 .fill + .segments { border-radius: 0 2rem 2rem 0; box-shadow: -2px 0 var(--card); }
+.unattributed, .quotaNote i {
+  background: repeating-linear-gradient(120deg,#575c70 0 4px,#767c91 4px 6px);
+}
+.segments.unattributed:first-child {
+  background: repeating-linear-gradient(120deg,var(--accent) 0 4px,color-mix(in srgb,var(--accent) 63%,#181921) 4px 6px);
+}
+.quotaNote, .cachedTotal { display:flex; align-items:center; gap:.55em; margin-top:.7em; }
+.quotaNote i { width:1.25em; height:.75em; border-radius:.15em; flex:none; }
+.cachedTotal { justify-content:space-between; color:#d7d9e4; }
+.cachedSplit { display:flex; height:.48em; overflow:hidden; border-radius:2em; margin-top:.42em; }
 .part0 { --part: #649df4; }
 .part1 { --part: #42b9ac; }
 .part2 { --part: #e5a467; }

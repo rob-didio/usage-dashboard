@@ -54,15 +54,26 @@ struct ThreadShare: Encodable {
     }
 }
 
+// These count records, never quota units. Even a complete set of cached
+// turns doesn't establish what fraction of account usage they represent.
+struct TurnCoverage: Encodable {
+    var counted = 0
+    var partial = 0
+    var unavailable = 0
+    var unfinished = 0
+}
+
 struct WindowUsage: Encodable {
     let instance, id, reset, checked: String
     let threads: [ThreadShare]
+    let coverage: TurnCoverage?
 
-    init(_ window: UsageWindow, shares: [String:ThreadShare]) {
+    init(_ window: UsageWindow, shares: [String:ThreadShare], coverage: TurnCoverage) {
         instance = window.instance
         id = window.id
         reset = window.reset
         checked = window.checked
+        self.coverage = window.driver == "antigravity" ? coverage : nil
         // Group by stable thread ID before stripping identifiers for the view.
         threads = shares.keys.sorted().compactMap { shares[$0] }
     }
