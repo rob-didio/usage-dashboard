@@ -86,17 +86,18 @@ jobs:
           cd .build
           shasum -a 256 -c Usage-Dashboard-macOS.zip.sha256 "usage-dashboard-$TAG-source.zip.sha256"
           echo "Verified $TAG ($MODE)" >> "$GITHUB_STEP_SUMMARY"
-      - name: Commit and push version and annotated tag together
+      - name: Push only the annotated release tag
         if: github.event_name == 'workflow_dispatch' && inputs.mode != 'verify'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --detach "$GITHUB_SHA"
           git commit -m "Release Usage Dashboard $TAG"
           git tag -a "$TAG" -m "Usage Dashboard $TAG"
-          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --atomic origin \
-            HEAD:refs/heads/main "refs/tags/$TAG"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "refs/tags/$TAG"
       - name: Create GitHub release
         if: github.event_name == 'push' || inputs.mode != 'verify'
         env:

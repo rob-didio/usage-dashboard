@@ -10,6 +10,8 @@ Describe the macOS and T3 versions, what you expected, and the smallest steps th
 
 ## Check a change
 
+Use a feature branch and open a pull request against `main`. Keep the branch up to date, resolve review conversations and wait for the GitHub Actions `check` job before merging.
+
 Run these commands from the repository root.
 
 ```sh

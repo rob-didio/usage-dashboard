@@ -9,7 +9,7 @@ Open [Actions → Check and release](https://github.com/rob-didio/usage-dashboar
 | Mode | Outcome |
 | --- | --- |
 | `verify` | Prepare the next version and run all release checks in CI. Leave the branch, tags and GitHub Releases unchanged. |
-| `draft` | Commit the version and changelog on main, create a public annotated tag and attach the downloads to a draft. Review it in [Releases](https://github.com/rob-didio/usage-dashboard/releases), then click **Publish release**. |
+| `draft` | Create a public annotated tag with the version and changelog on a separate commit and attach the downloads to a draft. Review it in [Releases](https://github.com/rob-didio/usage-dashboard/releases), then click **Publish release**. |
 | `publish` | Follow the draft process and publish the new release as latest after uploading the files. |
 
 The workflow increments the build number, runs the privacy and unit tests, builds the app and verifies the extracted ZIP. It checks both CPU architectures, executable permissions, the ad hoc signature and bundled resources. The WebKit layout check still needs a graphical session. Run `make layout` locally before releasing UI changes.
@@ -29,17 +29,8 @@ GitHub generates additional source code archives separately.
 
 ## Recovery and manual tags
 
-The workflow pushes the commit and tag together after verification. If main advances while the build runs, the push fails safely. Start a new run from the updated main. If a push succeeded but uploading failed, check for a draft and finish the existing tag's release. Avoid bumping the version again or moving a public tag.
+The manual workflow reads the highest stable version tag, including draft tags, and uses its build number and changelog for the next release. It creates the version commit on top of the selected main revision and pushes only the tag. The development branch stays protected. Use [Releases](https://github.com/rob-didio/usage-dashboard/releases) for published versions and download the tagged source for the matching bundle version.
 
-You can still prepare a version manually. Update the version and build in `Sources/Info.plist` and add a matching dated entry to `CHANGELOG.md`. Commit those changes on main. From a clean checkout run the following commands with your chosen version.
+If main has advanced at the final check, rerun from the updated main. If uploading failed after the tag was created, finish the existing draft or use the tagged commit to recover its assets. Avoid moving a public tag.
 
-```sh
-tag=v1.0.1
-python3 Tools/release.py --staged --tag "$tag"
-python3 -m Tools.package_app
-git tag -a "$tag" -m "Usage Dashboard $tag"
-git push origin main
-git push origin "refs/tags/$tag"
-```
-
-A separately pushed annotated version tag runs the same packaging checks and creates a draft. Ordinary pushes to main and pull requests only run tests.
+A separately pushed annotated version tag still runs the packaging checks and creates a draft. The tag must match the app version and first dated changelog entry. Ordinary pushes to main and pull requests only run tests.

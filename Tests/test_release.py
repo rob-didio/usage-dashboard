@@ -69,9 +69,34 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(git("tag", "--list"), b"")
         git("restore", "--worktree", "--", "Sources/Info.plist", "CHANGELOG.md")
         git("update-ref", "refs/tags/" + tag, git("write-tree").decode().strip())
-        with self.assertRaisesRegex(ValueError, "already exists"):
+        with self.assertRaisesRegex(ValueError, "annotated tag"):
             prepare_release.prepare(self.root, "patch", "")
         self.assertEqual(self.files, release.collect(self.root))
+
+    def test_next_release_uses_prior_tag_without_changing_main(self):
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=Fixture",
+                                            "-c", "user.email=test@example.invalid", *args],
+                                           cwd=self.root, text=True).strip()
+        git("init", "-q", "-b", "main")
+        git("add", "--force", "--", *self.files)
+        git("commit", "-qm", "Fixture")
+        original = git("rev-parse", "main")
+        git("switch", "-q", "--detach")
+        first = prepare_release.prepare(self.root, "patch", "First change")
+        git("commit", "-qam", "Release")
+        git("tag", "-a", first, "-m", "Release")
+        git("switch", "-q", "main")
+        second = prepare_release.prepare(self.root, "minor", "")
+        self.assertEqual(second, "v" + prepare_release.next_version(first[1:], "minor"))
+        files = release.collect(self.root)
+        self.assertIn("First change", files["CHANGELOG.md"].decode())
+        notes = release.release_notes(files, second)
+        self.assertIn(first + "..." + second, notes)
+        self.assertNotIn("First change", notes)
+        previous = int(plistlib.loads(self.files["Sources/Info.plist"])["CFBundleVersion"])
+        self.assertEqual(int(plistlib.loads(files["Sources/Info.plist"])["CFBundleVersion"]), previous + 2)
+        self.assertEqual(git("rev-parse", "main"), original)
 
     def test_symlinks_rejected(self):
         path = self.root / "README.md"

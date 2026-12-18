@@ -23,21 +23,34 @@ def prepare(root, bump, summary):
     files = release.collect(root)
     release.check_index(root, files)
     info = plistlib.loads(files["Sources/Info.plist"])
-    current = info["CFBundleShortVersionString"]
-    build = info["CFBundleVersion"]
+    source_version = info["CFBundleShortVersionString"]
+    source_build = info["CFBundleVersion"]
+    current, build = source_version, source_build
+    changelog = files["CHANGELOG.md"].decode()
+    release.release_notes(files, "v" + current)
+
+    # Release commits belong to tags. The protected branch can lag behind.
+    tags = subprocess.check_output(["git", "tag", "--list", "v*"], cwd=root, text=True).splitlines()
+    versions = [tag[1:] for tag in tags if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag)]
+    if versions:
+        latest = max(versions, key=lambda v: tuple(map(int, v.split("."))))
+        ref = "refs/tags/v" + latest
+        if subprocess.check_output(["git", "cat-file", "-t", ref], cwd=root).strip() != b"tag":
+            raise ValueError("Latest release must be an annotated tag")
+        prior = {name: subprocess.check_output(["git", "show", ref + ":" + name], cwd=root)
+                 for name in ("Sources/Info.plist", "CHANGELOG.md")}
+        release.release_notes(prior, "v" + latest)
+        previous = plistlib.loads(prior["Sources/Info.plist"])
+        if latest != source_version:
+            changelog = prior["CHANGELOG.md"].decode()
+        current, build = latest, previous["CFBundleVersion"]
     version = next_version(current, bump)
     tag = "v" + version
-    release.release_notes(files, "v" + current)
-    tags = subprocess.check_output(["git", "tag", "--list", "v*"], cwd=root, text=True).splitlines()
-    for existing in tags:
-        if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", existing):
-            if tuple(map(int, existing[1:].split("."))) >= tuple(map(int, version.split("."))):
-                raise ValueError("The requested version already exists or is older than a release tag")
     if not build.isdigit() or not summary.isprintable():
         raise ValueError("Expected a numeric build and a single line of release notes")
     xml = files["Sources/Info.plist"].decode()
-    for key, old, new in [("CFBundleShortVersionString", current, version),
-                          ("CFBundleVersion", build, str(int(build) + 1))]:
+    for key, old, new in [("CFBundleShortVersionString", source_version, version),
+                          ("CFBundleVersion", source_build, str(int(build) + 1))]:
         pattern = rf"(<key>{key}</key>\s*<string>){re.escape(old)}</string>"
         xml, count = re.subn(pattern, rf"\g<1>{new}</string>", xml)
         if count != 1:
@@ -54,7 +67,6 @@ The app is ad hoc signed and has no Apple notarization. See the [first-open inst
 {detail}[Changes since v{current}]({base}/compare/v{current}...{tag})
 
 """
-    changelog = files["CHANGELOG.md"].decode()
     pos = changelog.index("## ")
     (root / "Sources/Info.plist").write_text(xml, encoding="utf-8")
     (root / "CHANGELOG.md").write_text(changelog[:pos] + notes + changelog[pos:], encoding="utf-8")

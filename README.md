@@ -133,7 +133,7 @@ Run from the project root. The default tests use synthetic data. No live provide
 | `python3 Tools/release.py --zip` | Check the reviewed file list and write `.build/usage-dashboard-source.zip` from the current working files. |
 | `python3 Tools/release.py --staged` | Before committing, verify that the entire Git index exactly matches the checked files, including file modes. |
 
-The [contribution guide](CONTRIBUTING.md) covers local checks and safe bug reports. See the [changelog](CHANGELOG.md) for version history and the [release guide](RELEASING.md) for annotated tags, checksums and GitHub release drafts.
+The [contribution guide](CONTRIBUTING.md) covers local checks and safe bug reports. See [GitHub Releases](https://github.com/rob-didio/usage-dashboard/releases) for version history and the [release guide](RELEASING.md) for annotated tags, checksums and GitHub release drafts.
 
 ## License
 
