@@ -47,28 +47,25 @@ Use **macOS 14 or later** and Apple Command Line Tools for Xcode with the macOS 
    open .build
    ```
 
-4. In Finder, copy **Usage Dashboard.app** to the Applications folder in your home folder. Create that folder if needed. Open the copy from Finder or Spotlight. For a temporary development build, `make run` opens the app in `.build` directly.
+4. In Finder, copy **Usage Dashboard.app** to the Applications folder in your home folder. Create that folder if needed. Open the copy from Finder or Spotlight. For local development, `make run` builds the app, quits any running instance from this checkout, then opens the app in `.build`.
 
 The development build generates the icon from SVG, targets the architecture reported by `uname -m` and signs the app locally with an ad hoc signature.
 
 ## Configure accounts
 
 1. In T3 Code, open **Settings → Providers**. Add or sign in to the instances you want to monitor. Verify that **Usage → Limits** shows quota windows. A ChatGPT connection alone may lack limits. For OpenAI, use a Codex instance with a Codex CLI subscription login that reports limits.
-2. Open the dashboard and click the sliders for **Accounts**. Use **Rescan** after changing providers. Check the source, provider and plan in each menu, then click **Save**. Leave unused slots unassigned. You can use **Show T3 Code** to switch to an already running client.
-3. Review automatic selections. Names containing Work or Personal help with matching. The default local Claude instance, a business/team/enterprise Codex instance and the default Antigravity instance can also be selected automatically. You can override these choices.
-
-| Group | Supported choices |
-| --- | --- |
-| Work | Local Claude, OpenAI via Codex and Antigravity |
-| Personal | Local OpenAI via Codex and Antigravity by default. Optionally use a linked environment as described below. |
+2. Open the dashboard and click the sliders for **Accounts**. Use **Add section** to create a named section, edit a section name to rename it, or use **Remove section** to remove a section and its cards. Under any section, use **Add account…** to add a Claude, OpenAI or Antigravity card. Select a T3 provider instance on each card. To show two accounts of the same type, add two cards and select a different instance on each. Click **Save** to keep the layout and assignments.
+3. Review any automatic selections on the starting cards. Names containing Work or Personal help with matching. The default local Claude instance, a business/team/enterprise Codex instance and the default Antigravity instance can also be selected automatically. Use **Rescan** after changing providers in T3.
 
 Use separate provider instances for different logins. A local hash of the email or workspace identifier, when available, helps detect changed logins. If you see **Check login**, verify the account in T3, select it again and save. Antigravity may identify only the instance. Review its assignment after switching Google accounts.
+
+On wider displays, the dashboard puts Threads alongside a single section. On narrower displays, or when you have multiple sections, Threads appears below the quota cards. Extra threads scroll within that panel. Use the arrows in the footer when quotas span multiple pages.
 
 ### Optional linked environment
 
 First link the other environment in T3 desktop and verify its limits there. In **View → Personal Source…** enter that environment's T3 UUID. Use the environment identifier shown by T3, never a pairing code, password or token. The dashboard reads the snapshot that T3 desktop has saved on this Mac. It cannot pair devices or contact the other host.
 
-With this setting, Personal OpenAI must come from the linked environment. Personal Antigravity can still be assigned locally. Work stays local. Changing the source clears both Personal selections, so review **Accounts** again. Clear the field and save to return to local mode.
+With this setting, OpenAI in the original Personal section must come from the linked environment. Personal Claude and Antigravity can use local or linked instances. The original Work section uses local instances. Sections you create can use local or linked instances for any provider. These rules follow the original sections when you rename them. Changing the source clears assignments in the original Personal section and any linked assignments in custom sections. Clear the field and save to return to local mode.
 
 ## Read the dashboard
 
@@ -80,14 +77,54 @@ Hover over a usage bar or focus it with the keyboard to see the top three cached
 
 These shares can miss activity outside T3, missing logs and threads absent from the cache. Archived threads may contribute. For a linked source, only cached completed turns matching the environment, instance and supported window count, using completion time. A turn spanning a boundary can be counted entirely on one side. The split cannot establish the provider's actual per-thread quota charges.
 
-**Threads** shows activity on this Mac only. Click the strip or a card for all active and up to ten recent threads. When idle, the strip shows up to three recent threads. Hover over counts for details.
+**Threads** shows top-level T3 threads on this Mac. Coordinators stay visible while their delegated work is pending. Queued, starting and waiting runs also appear before usage arrives. Click a card or a linked title to open that thread in the running T3 Code app. Click **Threads** for usage details on all active and up to ten recent top-level threads. When idle, the strip shows up to three recent threads. Hover over counts for details.
 
 - **Tokens/min** and **Cost/min** use usage events reported in the last 60 seconds. Input and output rates always show tokens. Events can arrive in batches. Codex and Claude support live estimates when events are available. Other providers may supply only final totals.
 - **Latest turn** uses the current or most recent turn. T3's settled counts replace live estimates. Totals sum recorded main-agent turns. Input includes cache reads and output includes reasoning. Separately tracked agents are excluded.
 - **Total cost** estimates USD using T3's cached API prices, model, service tier and token categories. Per-request counts allow long-context pricing. With only turn totals the estimate uses base rates for that tier. Prices may change and non-token fees are excluded. Subscription bills can differ.
 - **—** means the reading or price is unavailable. **≥** indicates a partial total. Missing or rotated records can cause undercounts.
 
-Use the monitor button to select a display and enter full screen. **Control–Command–F** toggles full screen. Quit while full screen to restore that display next time. If disconnected, the app opens in a window.
+The dashboard opens in full screen. Use the monitor button to change displays. It remembers that display for the next launch and uses the main display if it is disconnected.
+
+### Reviews
+
+**Needs you** counts mandatory decisions registered by an agent or explicitly assigned to you on this Mac. Use **Assign** on a PR or pending request, or **Assign a thread** for a plan or named checkpoint without a PR. Choose responsibility and record the project rule or reason. Use **Edit → Clear assignment** when done. This records a local preference, grants no permission and sends nothing to T3.
+
+Agent reviews and work, optional feedback, unassigned T3 requests and unclassified PRs appear separately by project. The dashboard never parses project instructions or conversations. It cannot infer who owns a review from a branch, checks, draft status or a review request. The newest cached PR sync wins within a project. Check sync times before acting.
+
+Assignments are scoped to the local project and PR, runtime request or thread. They appear only while the corresponding item is available. Merged and closed PRs and resolved requests disappear. A reopened PR can restore its assignment. Clear standalone decisions manually, even if the thread has finished.
+
+The reader uses local statev2.sqlite project, v2 thread and runtime request projections and the local environment-id for navigation. It excludes archived and deleted projects and threads. It reads no message bodies or request text. Titles, repository names and reasons may appear on screen. Thread links open the running T3 app. Validated GitHub PR links open your browser. Refresh only rereads local data.
+
+### Enable agent handoffs in another project
+
+1. Keep this dashboard checkout readable to the project's local agents, or copy [review_gate.py](Tools/review_gate.py) into the project's tools directory. The helper requires Python 3.9+ with SQLite 3.38+ and read access to the local T3 database.
+2. Keep the private directory out of Git. For a local rollout (including Snap Wilds), run the following once from the project's checkout with access to its common Git directory. Linked worktrees share this local exclude file. This changes no tracked files. Repeat for independent clones. If the sandbox blocks writes to Git metadata, have the checkout owner set this up before registration. Alternatively include `/.usage-dashboard-gates/` in the project's root `.gitignore`. Never stage handoff files.
+
+   ```sh
+   exclude="$(git rev-parse --git-path info/exclude)"
+   grep -Fqx '/.usage-dashboard-gates/' "$exclude" || printf '\n/.usage-dashboard-gates/\n' >> "$exclude"
+   git check-ignore -v .usage-dashboard-gates/owner.json
+   ```
+
+3. Add the following to the project's agent instructions. Replace the helper path with the actual absolute path or a project-relative copy. Identify the specific gates that require the owner in that project's rules.
+
+> When a project rule requires an owner decision **now**, the coordinator records it once from the root of its own T3 worktree or project. Use the raw current T3 thread ID from thread metadata, a stable unique key for this decision, the rule reference and a short decision question. Run the registration command below and ask the owner through the usual channel. Keep waiting for explicit authorization. After the owner responds, resolve the same key from the same checkout and thread. Withdraw it if the request becomes unnecessary. If recording fails, report the failure and still ask through the usual channel. Never register routine agent reviews, optional playtests, CI or fixes. A dashboard record or its disappearance never grants permission.
+
+Example commands for the coordinator, with `THREAD` set to its raw T3 thread ID and `HELPER` set to the helper path:
+
+```sh
+python3 "$HELPER" register --thread "$THREAD" --key phase-2-start-v1 \
+  --rule 'AGENTS.md § Plan approval' --decision 'Start phase 2 of the approved design?'
+# Later, only after the decision
+python3 "$HELPER" resolve --thread "$THREAD" --key phase-2-start-v1
+```
+
+Use `withdraw` in place of `resolve` to cancel. For a PR decision, add `--pr 'owner/repository#42'` to registration only. The PR must be linked to that thread with a validated GitHub URL and cached open. Use a new key for a new decision. Identical retries are safe. A conflicting or closed key cannot be reused.
+
+The helper writes just inside the current checkout, including when the dashboard is closed. No background service or dashboard preferences access is needed. The dashboard reads only `.usage-dashboard-gates/owner.json` under local T3 project and worktree roots in your home directory. It checks the private file mode, project, thread, optional PR and age on refresh or launch. Records are local assertions by the writer. The app cannot verify the rule text or read a conversation to decide whether the gate applies.
+
+Pending handoffs have no time limit. The registration date stays visible until explicit resolution, withdrawal or loss of the matching source. Missing worktrees, inactive projects, archived or deleted threads, unavailable thread links and closed or missing PRs hide their requests. Resolve or withdraw before removing a worktree. The 512 KiB per-checkout file retains closed keys for retry protection. Keep decisions brief and free of private conversation text. The helper requires a writable, non-symlink checkout under the local home directory and an active T3 thread. Remote environments are unsupported.
 
 ## Refresh and troubleshooting
 

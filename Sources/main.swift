@@ -21,18 +21,29 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
     private lazy var monitor = CacheMonitor(local: cache) { [weak self] value in
         DispatchQueue.main.async { self?.display(value) }
     }
-    private lazy var threads = ThreadMonitor { [weak self] data in
+    private lazy var threads = ThreadMonitor { [weak self] data,links in
         DispatchQueue.main.async {
+            self?.threadLinks = links
             self?.web.callAsyncJavaScript("window.receiveThreads(data)", arguments:["data":data],
                                           in:nil, in:.page, completionHandler:nil)
         }
     }
+    private var threadLinks = [String:URL]()
+    private var reviewLinks = [String:URL]()
     private var personalMac: UUID? {
         UUID(uuidString: defaults.string(forKey: "personalMac") ?? "")
     }
     private var fullscreen: Bool { window.styleMask.contains(.fullScreen) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        threads.receiveReviews = { [weak self] json,links in
+            DispatchQueue.main.async {
+                self?.reviewLinks = links
+                let saved = self?.defaults.string(forKey:"reviewAssignments") ?? "[]"
+                self?.web.callAsyncJavaScript("window.receiveReviews(data, saved)", arguments:["data":json,"saved":saved],
+                                              in:nil, in:.page, completionHandler:nil)
+            }
+        }
         let args = CommandLine.arguments
         if let flag = args.firstIndex(of: "--personal-mac"), flag + 1 < args.count,
            let id = UUID(uuidString: args[flag + 1]) {
@@ -48,8 +59,6 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
         menu.addItem(withTitle: "View", action: nil, keyEquivalent: "").submenu = viewMenu
         viewMenu.addItem(withTitle: "Personal Source…", action: #selector(configureSource), keyEquivalent: "")
         viewMenu.addItem(withTitle: "Reload T3 Data", action: #selector(refresh), keyEquivalent: "r")
-        viewMenu.addItem(withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
-                         keyEquivalent: "f").keyEquivalentModifierMask = [.control, .command]
         viewMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = menu
 
@@ -62,7 +71,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
         let saved = NSScreen.screens.first { $0.displayID == defaults.string(forKey: "display") }
         guard let screen = saved ?? NSScreen.main else { NSApp.terminate(nil); return }
         window = NSWindow(contentRect: centered(on: screen),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          styleMask: [.titled, .closable, .resizable],
                           backing: .buffered, defer: false)
         window.minSize = NSSize(width: 520, height: 440)
         window.title = "Usage Dashboard"
@@ -74,10 +83,8 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
         web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        if saved != nil && defaults.bool(forKey: "fullScreen") {
-            // AppKit can relocate the first window during activation.
-            DispatchQueue.main.async { self.show(on: screen) }
-        }
+        // AppKit can relocate the first window during activation.
+        DispatchQueue.main.async { self.show(on: screen) }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake(_:)),
             name: NSWorkspace.didWakeNotification, object: nil)
     }
@@ -101,18 +108,14 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
-        defaults.set(true, forKey: "fullScreen")
         defaults.set(window.screen?.displayID, forKey: "display")
         refresh()
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
-        defaults.set(false, forKey: "fullScreen")
-        if let screen = pendingScreen {
-            pendingScreen = nil
-            DispatchQueue.main.async { self.show(on: screen) }
-        }
-        refresh()
+        let screen = pendingScreen ?? window.screen ?? NSScreen.main
+        pendingScreen = nil
+        if let screen { DispatchQueue.main.async { self.show(on: screen) } }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -159,7 +162,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
             "data": value.data, "failed": !value.localAvailable,
             "personalMac": personalMac?.uuidString ?? "", "snapshot": value.remoteAvailable,
             "settings": defaults.string(forKey: "settings") ?? "{}",
-            "screens": screens, "screen": window.screen?.displayID ?? "", "fullscreen": fullscreen
+            "screens": screens, "screen": window.screen?.displayID ?? ""
         ]
         web.callAsyncJavaScript("window.receive(payload)", arguments: ["payload": payload],
                                 in: nil, in: .page, completionHandler: nil)
@@ -171,10 +174,26 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
         case "save":
             if let value = body["value"] { defaults.set(value, forKey: "settings") }
         case "refresh": refresh()
-        case "fullscreen": window.toggleFullScreen(nil)
         case "display":
             if let screen = NSScreen.screens.first(where: { $0.displayID == body["value"] }) {
                 show(on: screen)
+            }
+        case "reviewAssignments":
+            if let value = body["value"] { defaults.set(value, forKey:"reviewAssignments") }
+        case "threadLink", "reviewLink":
+            let links = body["action"] == "threadLink" ? threadLinks : reviewLinks
+            guard let key = body["value"], let url = links[key] else { return }
+            if url.scheme == "t3code" {
+                guard let app = NSRunningApplication.runningApplications(withBundleIdentifier:"com.t3tools.t3code").first,
+                      let bundle = app.bundleURL else {
+                    let alert = NSAlert()
+                    alert.messageText = "Open T3 Code first to view this thread."
+                    alert.runModal()
+                    return
+                }
+                NSWorkspace.shared.open([url], withApplicationAt:bundle, configuration:NSWorkspace.OpenConfiguration())
+            } else if url.scheme == "https" {
+                NSWorkspace.shared.open(url)
             }
         case "t3":
             // Only switch windows. Never launch a client or submit work to it.

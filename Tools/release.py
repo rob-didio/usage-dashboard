@@ -21,11 +21,11 @@ FILES = """
 LICENSE Makefile README.md RELEASING.md THIRD_PARTY_NOTICES.md assets/icon.svg
 Sources/Info.plist Sources/main.swift Sources/Attribution.swift
 Sources/CacheMonitor.swift Sources/EnvironmentCache.swift Sources/ModelRates.swift
-Sources/PersonalUsage.swift Sources/Provider.swift Sources/ThreadUsage.swift
+Sources/PersonalUsage.swift Sources/Provider.swift Sources/ThreadUsage.swift Sources/Reviews.swift
 Tests/Cache.swift Tests/Layout.swift Tests/Threads.swift
 Tests/attribution.test.js Tests/limits.test.js Tests/test_release.py
-Tools/Icon.swift Tools/release.py Tools/package_app.py Tools/prepare_release.py
-Web/attribution.js Web/dashboard.js Web/index.html Web/limits.js Web/style.css Web/threads.js
+Tools/review_gate.py Tests/test_review_gate.py Tools/QuitBuild.swift Tools/Icon.swift Tools/release.py Tools/package_app.py Tools/prepare_release.py
+Web/attribution.js Web/dashboard.js Web/index.html Web/limits.js Web/style.css Web/threads.js Web/reviews.js
 """.split() + list(SCREENSHOTS)
 
 # Conservative tripwires for accidental pastes. Diagnostics never echo matches.

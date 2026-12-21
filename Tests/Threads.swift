@@ -23,13 +23,16 @@ import SQLite3
         CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id,driver,provider_session_id,owner_node_id,provider_instance_id);
         CREATE TABLE orchestration_v2_projection_provider_turns (thread_id,provider_thread_id,started_at,completed_at,status,run_attempt_id,payload_json);
         CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id,run_id);
-        CREATE TABLE orchestration_v2_projection_runs (run_id,payload_json,provider_instance_id);
+        CREATE TABLE orchestration_v2_projection_runs (run_id,payload_json,provider_instance_id,thread_id,status,requested_at,completed_at);
+        CREATE TABLE orchestration_v2_projection_subagents (thread_id,status,started_at,completed_at);
         INSERT INTO orchestration_v2_projection_threads VALUES
           ('a','A',NULL,NULL,'{}'), ('b','B',NULL,NULL,'{}'), ('c','C',NULL,NULL,'{}'), ('d','Deleted','yes',NULL,'{}');
         INSERT INTO orchestration_v2_projection_provider_threads VALUES
           ('x','codex','private-session',NULL,'codex'), ('y','claudeAgent','other',NULL,'claudeAgent'), ('z','antigravity','ag',NULL,'ag');
         INSERT INTO orchestration_v2_projection_run_attempts VALUES ('attempt','run');
-        INSERT INTO orchestration_v2_projection_runs VALUES ('run','{"modelSelection":{"model":"test-model","options":[{"id":"serviceTier","value":"priority"}]}}','codex');
+        INSERT INTO orchestration_v2_projection_runs VALUES
+          ('run','{"modelSelection":{"model":"test-model","options":[{"id":"serviceTier","value":"priority"}]}}','codex',
+           'a','running','2026-01-01T12:00:00.000Z',NULL);
         INSERT INTO orchestration_v2_projection_provider_turns VALUES
           ('a','x','2026-01-01T11:00:00.000Z','2026-01-01T11:01:00.000Z','completed',NULL,
           '{"turnTokenUsage":{"inputTokens":100,"cachedInputTokens":90,"outputTokens":20,"usageStatus":"complete"}}'),
@@ -183,6 +186,7 @@ import SQLite3
         UPDATE orchestration_v2_projection_provider_turns SET status='completed', completed_at='2026-01-01T12:01:10.000Z',
           payload_json='{"nativeTurnRef":{"nativeId":"one"},"turnTokenUsage":{"inputTokens":211,"cachedInputTokens":150,"outputTokens":30,"usageStatus":"complete"}}'
           WHERE thread_id='a' AND status='running';
+        UPDATE orchestration_v2_projection_runs SET status='completed', completed_at='2026-01-01T12:01:10.000Z' WHERE run_id='run';
         """)
         let settled = try reader.report(now:now).rows.first { $0.title == "A" }!
         precondition(!settled.running && settled.turn == 241 && settled.tokens?.total == 361)
@@ -201,6 +205,117 @@ import SQLite3
         precondition(all.rows.filter { !$0.running }.count == 10)
         precondition(all.windows[0].threads.count == 13)
         precondition(all.windows[0].threads.map(\.tokens).reduce(0,+) == 12*15 + 80)
+        sql("""
+        INSERT INTO orchestration_v2_projection_threads VALUES
+          ('coordinator','Top-level coordinator',NULL,NULL,
+           '{"modelSelection":{"model":"test-model"},"lineage":{"rootThreadId":"coordinator"}}'),
+          ('subtask','Delegated thread',NULL,NULL,
+           '{"lineage":{"rootThreadId":"coordinator","parentThreadId":"coordinator","relationshipToParent":"subagent"}}'),
+          ('queued','Queued top-level thread',NULL,NULL,'{}'),
+          ('bad?prompt=start','Invalid destination',NULL,NULL,'{}'),
+          ('waiting','Waiting top-level thread',NULL,NULL,'{}'),
+          ('step','Workflow step',NULL,NULL,'{"lineage":{"workflowStep":true}}'),
+          ('remote-delegate','Remote delegate',NULL,NULL,'{"delegatedFrom":{}}');
+        INSERT INTO orchestration_v2_projection_runs VALUES
+          ('r0','{}','codex','coordinator','completed','2026-01-01T11:00:00.000Z','2026-01-01T11:01:00.000Z'),
+          ('r1','{}','codex','queued','queued','2026-01-01T12:00:27.000Z',NULL),
+          ('r2','{}','codex','waiting','waiting','2026-01-01T12:00:28.000Z',NULL),
+          ('r3','{}','codex','step','running','2026-01-01T12:00:29.000Z',NULL),
+          ('r4','{}','codex','remote-delegate','running','2026-01-01T12:00:30.000Z',NULL),
+          ('r5','{}','codex','bad?prompt=start','queued','2026-01-01T12:00:30.000Z',NULL);
+        INSERT INTO orchestration_v2_projection_subagents VALUES
+          ('coordinator','completed','2026-01-01T11:00:00.000Z','2026-01-01T11:01:00.000Z'),
+          ('subtask','running','2026-01-01T12:00:31.000Z',NULL);
+        INSERT INTO orchestration_v2_projection_provider_turns VALUES
+          ('subtask','x','2026-01-01T12:00:21.000Z','2026-01-01T12:00:25.000Z','completed',NULL,
+           '{"turnTokenUsage":{"inputTokens":25,"outputTokens":5,"usageStatus":"complete"}}'),
+          ('subtask','x','2026-01-01T12:00:30.000Z',NULL,'running',NULL,'{}');
+        """)
+        let orchestration = try reader.report(now:now, windows:windows)
+        let coordinator = orchestration.rows.first { $0.title == "Top-level coordinator" }!
+        precondition(coordinator.running && coordinator.activity == .agentsWorking &&
+            coordinator.model == "test-model" && coordinator.tokens == nil)
+        precondition(coordinator.threadKey == nil && orchestration.links.isEmpty)
+        precondition(orchestration.rows.first { $0.title == "Queued top-level thread" }?.activity == .queued)
+        precondition(orchestration.rows.first { $0.title == "Waiting top-level thread" }?.activity == .waiting)
+        precondition(!orchestration.rows.contains { ["Workflow step","Delegated thread","Remote delegate"].contains($0.title) })
+        precondition(orchestration.rows.filter { !$0.running }.count == 10)
+        precondition(orchestration.windows[0].threads.first { $0.title == "Delegated thread" }?.tokens == 30)
+        sql("""
+        UPDATE orchestration_v2_projection_subagents SET status='completed', completed_at='2026-01-01T12:01:10.000Z'
+          WHERE thread_id='subtask';
+        """)
+        let finished = try reader.report(now:now)
+        precondition(!finished.rows.contains { $0.title == "Top-level coordinator" || $0.title == "Delegated thread" })
+        let env = UUID().uuidString.lowercased()
+        try env.write(to:dir.appendingPathComponent("environment-id"),atomically:true,encoding:.utf8)
+        let availableLinks = try reader.report(now:now)
+        precondition(availableLinks.rows.first { $0.title == "Queued top-level thread" }?.threadKey == "t:queued")
+        precondition(availableLinks.links["t:queued"]?.absoluteString == "t3code://threads/\(env)/queued")
+        precondition(availableLinks.rows.first { $0.title == "Invalid destination" }?.threadKey == nil)
+        precondition(availableLinks.links["t:bad?prompt=start"] == nil && availableLinks.links["t:subtask"] == nil)
+        let webReport = String(decoding:try JSONEncoder().encode(availableLinks),as:UTF8.self)
+        precondition(webReport.contains("t:queued") && !webReport.contains("t3code:"))
+        for bad in ["../new","a?prompt=x","a#x","a%2fb","a%3fprompt","a\n",""] {
+            precondition(Reviews.threadURL(bad,environment:env) == nil)
+        }
+        precondition(Reviews.threadURL("safe",environment:"../new") == nil)
+        let delegated = Reviews.threadURL("thread:task%3Aid",environment:env)!
+        precondition(delegated.absoluteString == "t3code://threads/\(env)/thread%3Atask%253Aid")
+        let url = "https://github.com/sample/project/pull/7"
+        for bad in [url+"?a",url+"/",url+"#b","https://github.com.evil/sample/project/pull/7",
+                    "https://github.com@evil/sample/project/pull/7","file:///tmp","javascript:x"] {
+            precondition(Reviews.pullURL(["url":bad,"repo":"sample/project","number":"7","host":"github.com"]) == nil)
+        }
+        precondition(Reviews.read(dir).requests == nil)
+        sql("""
+        ALTER TABLE orchestration_v2_projection_threads ADD COLUMN project_id;
+        ALTER TABLE orchestration_v2_projection_threads ADD COLUMN updated_at;
+        ALTER TABLE orchestration_v2_projection_threads ADD COLUMN created_at;
+        CREATE TABLE projection_projects(project_id,title,deleted_at,archived_at,workspace_root);
+        INSERT INTO projection_projects VALUES ('p','Demo',NULL,NULL,'\(dir.path)');
+        CREATE TABLE orchestration_v2_projection_runtime_requests(runtime_request_id,thread_id,kind,status,resolved_at,created_at);
+        INSERT INTO orchestration_v2_projection_runtime_requests VALUES
+          ('first','abc','command','pending',NULL,'now'),('second','abc','user_input','pending',NULL,'now'),
+          ('third','abc','file-change','resolved','then','then'),('fourth','old1','permission','pending',NULL,'then');
+        UPDATE orchestration_v2_projection_threads SET project_id='p' WHERE thread_id='old1';
+        INSERT INTO orchestration_v2_projection_threads VALUES ('abc','Example',NULL,NULL,
+          '{"pullRequests":[{"url":"\(url)","repository":"sample/project","host":"github.com","number":7,
+          "snapshot":{"state":"open","isDraft":true,"checksState":"passing"}}]}','p','now','then');
+        """)
+        let reviews = Reviews.read(dir)
+        precondition(reviews.threads?.count == 1 && reviews.threads?.first?["projectID"] == "p")
+        precondition(Set(reviews.requests?.compactMap { $0["requestID"] } ?? []) == ["first","second"])
+        precondition(reviews.requests?.count == 2 && reviews.pulls?.count == 1)
+        precondition(reviews.pulls?.first?["decision"] == nil && reviews.pulls?.first?["draft"] == "1")
+        precondition(reviews.links.count == 2 && reviews.links.values.contains(URL(string:url)!))
+        let gateFolder = dir.appendingPathComponent(".usage-dashboard-gates")
+        try FileManager.default.createDirectory(at:gateFolder,withIntermediateDirectories:true)
+        let handoff = gateFolder.appendingPathComponent("owner.json")
+        let gate: [String:Any] = ["project":"p","thread":"abc","key":"plan","kind":"mandatory-owner",
+            "state":"pending","rule":"Plan rule","decision":"Start?","created":Int(Date().timeIntervalSince1970)]
+        func checkGates(_ changes: [[String:Any]]) throws -> Reviews.Snapshot {
+            let data = try JSONSerialization.data(withJSONObject:changes.map { gate.merging($0) { _,new in new } })
+            try data.write(to:handoff)
+            try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:handoff.path)
+            return Reviews.read(dir)
+        }
+        let older = try checkGates([["created":Int(Date().timeIntervalSince1970)-30*86400]])
+        precondition(older.gates.count == 1)
+        let registered = try checkGates([[:],[:],["key":"merge","pr":"sample/project#7"]])
+        precondition(registered.gates.count == 2 && registered.gates.allSatisfy { $0["threadKey"] == "t:abc" })
+        precondition(registered.gates.filter { $0["pullKey"] != nil }.count == 1)
+        for change: [String:Any] in [["project":"other"],["thread":"old1"],["kind":"agent"],["rule":" "],
+             ["created":0],["state":"resolve"],["state":"withdraw"],["pr":"sample/project#8"]] {
+            let rejected = try checkGates([change])
+            precondition(rejected.gates.isEmpty)
+        }
+        sql("UPDATE orchestration_v2_projection_threads SET payload_json=replace(payload_json,'open','merged') WHERE thread_id='abc'")
+        let closed = try checkGates([["pr":"sample/project#7"]])
+        precondition(closed.gates.isEmpty)
+        try FileManager.default.setAttributes([.posixPermissions:0o644],ofItemAtPath:handoff.path)
+        precondition(Reviews.read(dir).gateWarning)
+        print("Review projections and safe external destinations passed")
         print("Thread costs, quota windows, model filters, live usage and settlement passed")
     }
 }

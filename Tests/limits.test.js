@@ -104,3 +104,17 @@ test("source ages and the second-by-second countdown use distinct timestamps", (
   assert.equal(liveCountdown(999),"00:00:01");
   assert.equal(liveCountdown(-100),"00:00:00");
 });
+
+test("custom sections can use local and linked accounts and lose only linked bindings when the source changes", () => {
+  const { changeSource, eligible } = require("../Web/limits.js");
+  const local = {id:"local", group:"section-1", driver:"claudeAgent"};
+  const linked = {id:"linked", group:"section-2", driver:"codex"};
+  const remote = {...codex, remote:true, instanceId:"personal/laptop/cli"};
+  const assignments = {local:binding(claude), linked:binding(remote)};
+  const settings = {slots:[local, linked], assignments, personalMac:"laptop"};
+  assert.equal(eligible(linked,codex,"laptop"),true);
+  assert.equal(resolve(linked,[remote],assignments,"laptop").provider,remote);
+  assert.equal(resolve(linked,[],assignments,"laptop",false).issue,"Linked data missing");
+  changeSource(settings,"desktop");
+  assert.deepEqual(assignments,{local:binding(claude)});
+});

@@ -16,12 +16,20 @@ struct Tokens: Codable, Equatable {
 struct ThreadReport: Encodable {
     let rows: [ThreadUsage]
     let windows: [WindowUsage]
+    let links: [String:URL]
+    enum CodingKeys: CodingKey { case rows, windows }
 }
 
 struct ThreadUsage: Encodable {
+    enum Activity: String, Encodable {
+        case running, agentsWorking, waiting, starting, queued
+    }
+
     let title: String
     let model: String
+    var threadKey: String? = nil
     let running: Bool
+    let activity: Activity?
     let partial: Bool
     let tokens: Tokens?
     let turn: Int?
@@ -36,7 +44,7 @@ struct ThreadUsage: Encodable {
 // turnTokenUsage is additive. Until a turn settles, count distinct requests
 // from the local native usage events, then replace them with T3's final count.
 final class ThreadReader {
-    private let directory: URL
+    fileprivate let directory: URL
     private var rates = ModelRates()
     private var logs = [String: UsageLog]()
     private let stamp: ISO8601DateFormatter = {
@@ -52,33 +60,108 @@ final class ThreadReader {
         let instance: String
         let writes: Int
         let capacity: Int?
-        let visible, running, partial: Bool
+        let running, partial: Bool
         let tokens: Tokens?
+    }
+
+    private struct ListedThread {
+        let id, title, model: String
+        let activity: ThreadUsage.Activity?
     }
 
     private enum Failure: Error { case unavailable }
 
-    private func turns(since: String) throws -> [Turn] {
+    private func snapshot(since: String) throws -> ([ListedThread], [Turn]) {
         let file = directory.appendingPathComponent("statev2.sqlite")
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         guard sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nil) == SQLITE_OK
         else { throw Failure.unavailable }
         sqlite3_busy_timeout(db, 150)
-        // The strip has a recent-thread limit. The bars need every thread in
-        // the current windows, including historical turns from archived threads.
+        // Both reads must see the same run and turn state as T3 updates its WAL.
+        guard sqlite3_exec(db, "BEGIN", nil, nil, nil) == SQLITE_OK else { throw Failure.unavailable }
+        let listed = try threads(in:db)
+        return (listed, try turns(in:db, since:since, visible:listed.map(\.id)))
+    }
+
+    private func threads(in db: OpaquePointer?) throws -> [ListedThread] {
+        // Delegated work can outlive its parent's run. Attribute its activity
+        // to the top-level thread, including when the immediate parent is nested.
         let sql = """
-        WITH recent AS (
-          SELECT v.thread_id, max(v.status='running') AS active,
+        WITH roots AS MATERIALIZED (
+          SELECT thread_id, title, json_extract(payload_json,'$.modelSelection.model') AS model
+          FROM orchestration_v2_projection_threads
+          WHERE deleted_at IS NULL AND archived_at IS NULL
+            AND json_extract(payload_json,'$.lineage.parentThreadId') IS NULL
+            AND json_extract(payload_json,'$.lineage.relationshipToParent') IS NOT 'subagent'
+            AND json_extract(payload_json,'$.lineage.sideChat') IS NOT 1
+            AND json_extract(payload_json,'$.lineage.workflowStep') IS NOT 1
+            AND json_type(payload_json,'$.delegatedFrom') IS NOT 'object'
+            AND json_extract(payload_json,'$.handoff.state') IS NOT 'departed'
+        ), active_runs AS (
+          SELECT r.thread_id, max(r.requested_at) AS last_seen,
+                 max(CASE r.status WHEN 'running' THEN 4 WHEN 'waiting' THEN 3
+                      WHEN 'queued' THEN 1 ELSE 2 END) AS phase
+          FROM orchestration_v2_projection_runs r
+          JOIN roots t ON t.thread_id=r.thread_id
+          WHERE r.status IN ('queued','preparing','starting','running','waiting') AND r.completed_at IS NULL
+          GROUP BY r.thread_id
+        ), active_agents AS (
+          SELECT coalesce(json_extract(t.payload_json,'$.lineage.rootThreadId'),a.thread_id) AS root_id,
+                 max(a.started_at) AS last_seen
+          FROM orchestration_v2_projection_subagents a
+          JOIN orchestration_v2_projection_threads t ON t.thread_id=a.thread_id
+          WHERE a.status IN ('pending','queued','preparing','starting','running','waiting') AND a.completed_at IS NULL
+            AND t.deleted_at IS NULL AND t.archived_at IS NULL
+          GROUP BY root_id
+        ), usage AS (
+          SELECT v.thread_id, max(v.status='running') AS running,
                  max(coalesce(v.completed_at,v.started_at)) AS last_seen
           FROM orchestration_v2_projection_provider_turns v
-          JOIN orchestration_v2_projection_threads t ON t.thread_id=v.thread_id
-          WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+          JOIN roots t ON t.thread_id=v.thread_id
+          JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id=v.provider_thread_id
+          WHERE p.owner_node_id IS NULL
           GROUP BY v.thread_id
+        ), candidates AS (
+          SELECT t.thread_id,t.title,t.model,
+                 CASE WHEN a.root_id IS NOT NULL THEN 'agentsWorking'
+                      WHEN r.phase=3 THEN 'waiting'
+                      WHEN u.running=1 OR r.phase=4 THEN 'running'
+                      WHEN r.phase=2 THEN 'starting'
+                      WHEN r.phase=1 THEN 'queued' END AS activity,
+                 max(coalesce(u.last_seen,''),coalesce(r.last_seen,''),coalesce(a.last_seen,'')) AS last_seen
+          FROM roots t
+          LEFT JOIN usage u ON u.thread_id=t.thread_id
+          LEFT JOIN active_runs r ON r.thread_id=t.thread_id
+          LEFT JOIN active_agents a ON a.root_id=t.thread_id
+          WHERE u.thread_id IS NOT NULL OR r.thread_id IS NOT NULL OR a.root_id IS NOT NULL
         ), chosen AS (
-          SELECT * FROM recent WHERE active=1 UNION ALL
-          SELECT * FROM (SELECT * FROM recent WHERE active=0 ORDER BY last_seen DESC LIMIT 10)
+          SELECT * FROM candidates WHERE activity IS NOT NULL UNION ALL
+          SELECT * FROM (
+            SELECT * FROM candidates WHERE activity IS NULL ORDER BY last_seen DESC,thread_id LIMIT 10
+          )
         )
+        SELECT thread_id,title,model,activity FROM chosen ORDER BY activity IS NULL,last_seen DESC,thread_id
+        """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw Failure.unavailable }
+        func field(_ i: Int32) -> String { sqlite3_column_text(stmt,i).map { String(cString:$0) } ?? "" }
+        var result = [ListedThread]()
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW:
+                result.append(ListedThread(id:field(0), title:field(1), model:field(2),
+                    activity:ThreadUsage.Activity(rawValue:field(3))))
+            case SQLITE_DONE: return result
+            default: throw Failure.unavailable
+            }
+        }
+    }
+
+    private func turns(in db: OpaquePointer?, since: String, visible: [String]) throws -> [Turn] {
+        // Quota attribution still uses all eligible usage in the window.
+        let sql = """
         SELECT v.thread_id, t.title,
                coalesce(json_extract(r.payload_json,'$.modelSelection.model'),
                         json_extract(v.payload_json,'$.turnTokenUsage.models[0]'),
@@ -98,21 +181,23 @@ final class ThreadReader {
                  LIMIT 1),
                coalesce(r.provider_instance_id, p.provider_instance_id),
                json_extract(v.payload_json,'$.turnTokenUsage.cacheCreationTokens'),
-               json_extract(v.payload_json,'$.tokenUsage.maxTokens'), c.thread_id IS NOT NULL
+               json_extract(v.payload_json,'$.tokenUsage.maxTokens')
         FROM orchestration_v2_projection_provider_turns v
-        LEFT JOIN chosen c ON c.thread_id=v.thread_id
         JOIN orchestration_v2_projection_threads t ON t.thread_id=v.thread_id
         JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id=v.provider_thread_id
         LEFT JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id=v.run_attempt_id
         LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=a.run_id
         WHERE p.owner_node_id IS NULL AND t.deleted_at IS NULL
-          AND (c.thread_id IS NOT NULL OR v.completed_at >= ?1 OR v.status='running')
-        ORDER BY c.active DESC, c.last_seen DESC, v.thread_id, (v.status='running') DESC, v.started_at DESC
+          AND (v.thread_id IN (SELECT value FROM json_each(?2)) OR v.completed_at >= ?1 OR v.status='running')
+        ORDER BY v.thread_id, (v.status='running') DESC, v.started_at DESC
         """
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw Failure.unavailable }
-        guard sqlite3_bind_text(stmt,1,since,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self)) == SQLITE_OK
+        let ids = String(decoding:try JSONEncoder().encode(visible),as:UTF8.self)
+        let transient = unsafeBitCast(-1,to:sqlite3_destructor_type.self)
+        guard sqlite3_bind_text(stmt,1,since,-1,transient) == SQLITE_OK,
+              sqlite3_bind_text(stmt,2,ids,-1,transient) == SQLITE_OK
         else { throw Failure.unavailable }
         func field(_ i: Int32) -> String {
             sqlite3_column_text(stmt,i).map { String(cString: $0) } ?? ""
@@ -127,7 +212,7 @@ final class ThreadReader {
                 rows.append(Turn(thread:field(0), title:field(1), model:field(2), tier:field(13), driver:field(3),
                     session:field(4), nativeTurn:field(5), start:field(6), end:field(7),
                     instance:field(14), writes:number(15), capacity:number(16) > 0 ? number(16) : nil,
-                    visible:number(17) == 1, running:field(8) == "running", partial:field(9) != "complete", tokens:tokens))
+                    running:field(8) == "running", partial:field(9) != "complete", tokens:tokens))
             case SQLITE_DONE: return rows
             default: throw Failure.unavailable
             }
@@ -137,14 +222,15 @@ final class ThreadReader {
     func report(now: Date = Date(), windows: [UsageWindow] = [], personal: [CachedTurn] = []) throws -> ThreadReport {
         let since = stamp.string(from: now.addingTimeInterval(-60))
         let until = stamp.string(from: now)
-        let rows = try turns(since:windows.map(\.start).min() ?? until)
+        let (listed, rows) = try snapshot(since:windows.map(\.start).min() ?? until)
         let groups = Dictionary(grouping:rows, by: \.thread)
+        let visible = Dictionary(uniqueKeysWithValues:listed.map { ($0.id,$0) })
         rates.update(directory:directory, models:Set(rows.map(\.model) + personal.map(\.model)))
         var shares = windows.map { _ in [String:ThreadShare]() }
         var coverage = windows.map { _ in TurnCoverage() }
         var seen = Set<String>(), watching = Set<String>()
         defer { logs = logs.filter { watching.contains($0.key) } }
-        var result = [ThreadUsage]()
+        var usage = [String:ThreadUsage]()
         for first in rows {
             guard seen.insert(first.thread).inserted, let turns = groups[first.thread] else { continue }
             var total: Tokens?, latest: Int?, minute: Tokens?, partial = false
@@ -234,11 +320,26 @@ final class ThreadReader {
                     if share.tokens > 0 { shares[i][turn.thread] = share }
                 }
             }
-            if first.visible {
-                result.append(ThreadUsage(title:first.title, model:first.model, running:first.running, partial:partial,
+            if let thread = visible[first.thread] {
+                usage[first.thread] = ThreadUsage(title:thread.title, model:first.model, running:thread.activity != nil,
+                    activity:thread.activity, partial:partial,
                     tokens:total, turn:latest, minuteTokens:minute, costPerMinute:minute == nil ? nil : cost,
-                    totalCost:totalCost, costPartial:partial || costPartial))
+                    totalCost:totalCost, costPartial:partial || costPartial)
             }
+        }
+        let environment = (try? String(contentsOf:directory.appendingPathComponent("environment-id"),
+                                       encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+        var links = [String:URL]()
+        let result = listed.map { thread in
+            var row = usage[thread.id] ?? ThreadUsage(title:thread.title, model:thread.model, running:thread.activity != nil,
+                activity:thread.activity, partial:false, tokens:nil, turn:nil, minuteTokens:nil,
+                costPerMinute:nil, totalCost:nil, costPartial:false)
+            if let url = Reviews.threadURL(thread.id,environment:environment) {
+                let key = "t:" + thread.id
+                row.threadKey = key
+                links[key] = url
+            }
+            return row
         }
         // Only settled remote counters contribute to costs. For snapshots
         // without an end time, count the gap in the window where it started.
@@ -262,7 +363,7 @@ final class ThreadReader {
         }
         return ThreadReport(rows:result, windows:windows.indices.map {
             WindowUsage(windows[$0],shares:shares[$0],coverage:coverage[$0])
-        })
+        }, links:links)
     }
 }
 
@@ -367,12 +468,15 @@ final class ThreadMonitor {
     private let queue = DispatchQueue(label:"dashboard.threads", qos:.utility)
     private let reader = ThreadReader(directory:FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".t3/userdata"))
-    private let receive: (String) -> Void
+    private let receive: (String,[String:URL]) -> Void
     private var timer: DispatchSourceTimer?
+    var receiveReviews: ((String,[String:URL]) -> Void)?
+    private var priorReviews: String?
     private var prior: String?
+    private var priorLinks = [String:URL]()
     private var failures = 0
 
-    init(receive: @escaping (String) -> Void) { self.receive = receive }
+    init(receive: @escaping (String,[String:URL]) -> Void) { self.receive = receive }
 
     private var windows = [UsageWindow]()
 
@@ -397,15 +501,31 @@ final class ThreadMonitor {
     private func sample(force: Bool = false) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        let reviews = Reviews.read(reader.directory)
+        if let data = try? encoder.encode(reviews) {
+            let json = String(decoding:data,as:UTF8.self)
+            if force || priorReviews != json {
+                priorReviews = json
+                receiveReviews?(json,reviews.links)
+            }
+        }
         let value: String
+        let links: [String:URL]
         do {
-            value = String(decoding:try encoder.encode(reader.report(windows:windows, personal:personal)),as:UTF8.self)
+            let report = try reader.report(windows:windows, personal:personal)
+            value = String(decoding:try encoder.encode(report),as:UTF8.self)
+            links = report.links
             failures = 0
         } catch {
             failures += 1
             if !force && failures < 3 { return }
             value = "null"
+            links = [:]
         }
-        if force || value != prior { prior = value; receive(value) }
+        if force || value != prior || links != priorLinks {
+            prior = value
+            priorLinks = links
+            receive(value,links)
+        }
     }
 }

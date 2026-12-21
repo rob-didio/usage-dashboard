@@ -7,6 +7,7 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     static let runner = Layout()
     var web: WKWebView!
     var saved = "{}"
+    var openedThreads = [String]()
     static func main() {
         let app = NSApplication.shared
         let config = WKWebViewConfiguration()
@@ -19,7 +20,9 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         app.run()
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        if let body = message.body as? [String:String], body["action"] == "save" { saved = body["value"]! }
+        guard let body = message.body as? [String:String], let value = body["value"] else { return }
+        if body["action"] == "save" { saved = value }
+        if body["action"] == "threadLink" { openedThreads.append(value) }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { do { try await check() } catch { print(error); exit(1) } }
@@ -50,14 +53,14 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             }
             web.frame.size = NSSize(width:width, height:height)
             let data = String(decoding: try JSONSerialization.data(withJSONObject: providers), as: UTF8.self)
-            let payload: [String:Any] = ["data":data,"settings":saved,"screen":"test","screens":[],"fullscreen":false,"failed":false]
+            let payload: [String:Any] = ["data":data,"settings":saved,"screen":"test","screens":[],"failed":false]
             do {
                 let result: Any? = try await web.callAsyncJavaScript("""
                 window.receive(payload);
-                const sample = {title:"Dashboard usage and refresh",model:"gpt-6.3-astra",running:true,
+                const sample = {title:"Dashboard usage and refresh",model:"gpt-6.3-astra",running:true,threadKey:"t:sample",
                     tokens:{input:1850000,cached:1420000,output:7600},turn:92100,minuteTokens:{input:22000,output:1150},costPerMinute:1.257,totalCost:82.719};
-                const threads = [sample,{...sample,title:"Compare search performance",model:"claude-opus-5-5",costPerMinute:null,totalCost:null},
-                    {...sample,title:"Analyze streaming results",model:"gpt-6.2-sol",minuteTokens:{input:5000,output:400},costPerMinute:.0003}];
+                const threads = [sample,{...sample,title:"Compare search performance",threadKey:"t:details",model:"claude-opus-5-5",costPerMinute:null,totalCost:null},
+                    {...sample,title:"Analyze streaming results",threadKey:null,model:"gpt-6.2-sol",minuteTokens:{input:5000,output:400},costPerMinute:.0003}];
                 const provider = JSON.parse(payload.data).find(p => p.driver === 'claudeAgent');
                 const limits = provider.usageLimits;
                 const windows = limits.windows.map(w => ({instance:provider.instanceId,id:w.id,reset:w.resetsAt,
@@ -95,9 +98,16 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
                 if (!document.querySelector('.threadCard .sum').textContent.includes('$82.72 total') ||
                     !list()[0].textContent.includes("Analysis") || !list()[3].textContent.includes("$15.00"))
                     throw new Error("Total cost or ranked cost breakdown");
-                document.querySelector('.threadCard').click();
+                const cardName = document.querySelector(".threadCard .threadName");
+                cardName.click();
+                document.querySelector("#threadCards").onclick({target:cardName,isTrusted:true});
+                if (document.querySelector("#threadDetails").open) throw new Error("Linked card opened usage details");
+                document.querySelector("#showThreads").click();
                 const details = document.querySelector("#threadDetails");
                 if (!details.open || details.querySelector('#threadRows .costColumn').textContent !== '$82.72' || !details.querySelector('[title="1,857,600 tokens"]')) throw new Error('Thread details');
+                const linkedTitle = details.querySelector('button.threadName[data-thread-key="t:details"]');
+                linkedTitle.click();
+                details.querySelector("#threadRows").onclick({target:linkedTitle,isTrusted:true});
                 if (details.querySelector('.speed').textContent !== '$1.26' || !details.querySelector('[title="22,000 tokens"]') ||
                     !details.querySelector('[title="1,150 tokens"]')) throw new Error("Cost dialog");
                 details.querySelector('[data-rate="tokens"]').click();
@@ -109,7 +119,21 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
                 window.receiveThreads("null");
                 if (!document.querySelector('.noThreads')) throw new Error('Missing database');
                 update(threads);
-                const count = document.querySelectorAll('.track').length;
+                let count = 0;
+                const board = document.querySelector("#board");
+                const nextPage = document.querySelector("#nextQuota");
+                const previousPage = document.querySelector("#previousQuota");
+                while (!previousPage.disabled) previousPage.click();
+                while (true) {
+                    count += board.querySelectorAll(".track").length;
+                    for (const card of board.querySelectorAll("article")) {
+                        if (card.getBoundingClientRect().bottom > board.getBoundingClientRect().bottom)
+                            throw new Error("Quota card exceeds page");
+                    }
+                    if (nextPage.disabled) break;
+                    nextPage.click();
+                }
+                while (!previousPage.disabled) previousPage.click();
                 if (count !== expected) throw new Error('Wrong limit count ' + count);
                 document.querySelector('#used').click();
                 if (bar().querySelector(".fill") || bar().querySelector(".segments").style.left !== "0px" ||
@@ -117,21 +141,102 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
                 if (document.querySelector('.line strong').textContent !== '2%') throw new Error('Toggle failed');
                 document.querySelector('#remaining').click();
                 document.querySelector('#settings').click();
-                if (!document.querySelector('dialog').open) throw new Error('Missing account settings');
+                if (!document.querySelector('#accounts').open) throw new Error('Missing account settings');
                 const personal = document.querySelector('#personal-google');
                 const work = document.querySelector('#work-google');
                 if (personal.value !== 'antigravity') throw new Error('Wrong personal mapping');
                 work.value = personal.value;
                 work.dispatchEvent(new Event('change', {bubbles:true}));
                 if (personal.value !== '') throw new Error('Duplicate assignment');
-                document.querySelector('[data-close]').click();
-                if (document.body.scrollWidth > innerWidth || (innerWidth >= 776 && document.body.scrollHeight > innerHeight + 1))
+                document.querySelector('#accounts [data-close]').click();
+                if (document.body.scrollWidth > innerWidth || document.body.scrollHeight > innerHeight + 1)
                     throw new Error('Overflow at ' + innerWidth + 'x' + innerHeight + ' (' + document.body.scrollHeight + ')');
                 if (innerWidth === 1280 && innerHeight === 800) {
                     const track = document.querySelectorAll(".attributed")[1];
                     track.dispatchEvent(new Event("pointerover",{bubbles:true}));
                     track.querySelector(".shareTip").style.display = "block";
                 }
+                const review = {projectID:"one",project:"<em>Project</em>",id:"test",thread:"Local thread",
+                    threadKey:"t:test",repo:"org/repo",number:7,state:"open",draft:"1",checks:"passing",title:"Example"};
+                const pulls = [review,{...review,id:"second"},{...review,projectID:"two",project:"Another"},{...review,number:8,state:"merged"},
+                    {...review,number:8}, {...review,number:9,decision:"changes-requested"}];
+                if (innerWidth === 1280 && innerHeight === 800) {
+                    const stored = [[JSON.stringify(["thread","one","test"]),{role:"owner",reason:"Saved plan approval"}]];
+                    window.receiveReviews(JSON.stringify({threads:[review]}), JSON.stringify(stored));
+                    if (document.querySelector("#reviewsTab").textContent !== "Reviews · 1")
+                        throw new Error("Saved project decision missing");
+                    document.querySelector("#reviews [data-edit]").click();
+                    document.querySelector("#clearReview").click();
+                }
+                window.receiveReviews(JSON.stringify({requests:Array.from({length:25},(_,requestID)=>({...review,requestID,kind:"user_input"})),pulls,threads:[review]}));
+                document.querySelector("#reviewsTab").click();
+                const panel = document.querySelector("#reviews");
+                const activity = innerWidth < 900 ? panel : panel.querySelector(".activityPane .reviewList");
+                if (panel.hidden || panel.querySelector("em,a") || panel.querySelectorAll(".reviewRow").length !== 28 ||
+                    panel.querySelectorAll(".reviewGroup").length !== 3 || !panel.textContent.includes("3 open PRs") ||
+                    !panel.textContent.includes("Review unavailable") || !panel.textContent.includes("Changes requested") ||
+                    !panel.textContent.includes("Input requested") || !panel.querySelector("details") ||
+                    panel.scrollWidth > panel.clientWidth || activity.scrollHeight <= activity.clientHeight)
+                    throw new Error("Review grouping, escaping or scrolling failed");
+                activity.scrollTop = 100;
+                if (!activity.scrollTop || window.scrollY || document.body.scrollHeight > innerHeight+1)
+                    throw new Error("Review overflow");
+                const badge = () => document.querySelector("#reviewsTab").textContent;
+                if (badge() !== "Reviews") throw new Error("Pending requests or PRs counted as owner gates");
+                const handoff = {...review,rule:"AGENTS.md § Plan",decision:"Approve <em>plan</em>?",key:"plan"};
+                window.receiveReviews(JSON.stringify({gates:[handoff],threads:[review],requests:[],pulls:[]}));
+                if (badge() !== "Reviews · 1" || !panel.textContent.includes(handoff.decision) ||
+                    !panel.textContent.includes(handoff.rule) || panel.querySelector("em,[data-edit]") ||
+                    !panel.querySelector('[data-key="t:test"]')) throw new Error("Agent handoff not shown safely");
+                const samplePR = {...review,host:"github.com",draft:"0",decision:"review-required",base:"main"};
+                const gateData = {requests:[{...review,kind:"command",requestID:"abc"}],threads:[review],
+                    pulls:[{...samplePR,number:293},{...samplePR,number:293,projectID:"two",project:"Other"},
+                        {...samplePR,number:292,base:"epic"},{...samplePR,number:300,base:"epic"},
+                        {...samplePR,number:234,draft:"1"}]};
+                window.receiveReviews(JSON.stringify(gateData));
+                if (badge() !== "Reviews") throw new Error("Review required implied owner responsibility");
+                const button = number => [...panel.querySelectorAll("[data-edit]")].find(b =>
+                    b.closest(".reviewRow").textContent.includes("#" + number));
+                const assign = (target,role,reason) => {
+                    target.click();
+                    document.querySelector("#reviewRole").value = role;
+                    document.querySelector("#reviewReason").value = reason;
+                    document.querySelector("#reviewForm").requestSubmit();
+                };
+                assign(button(292),"agent","Epic fixes");
+                assign(button(300),"agent","Independent review");
+                assign(button(234),"optional","Playtest");
+                if (badge() !== "Reviews" || !panel.textContent.includes("Agent reviews") ||
+                    !panel.textContent.includes("Optional feedback")) throw new Error("Agent or optional work counted");
+                assign(button(293),"owner","Explicit <em>merge</em> ask");
+                if (badge() !== "Reviews · 1" || panel.querySelector("em") ||
+                    !panel.textContent.includes("Explicit <em>merge</em> ask")) throw new Error("Project scope or reason");
+                panel.querySelector("#addReview").click();
+                const search = document.querySelector("#reviewFilter");
+                search.value = "no matching title";
+                search.oninput();
+                if (document.querySelector("#reviewThread").value) throw new Error("Thread filter ignored");
+                search.value = "LOCAL";
+                search.oninput();
+                if (!document.querySelector("#reviewThread").value) throw new Error("Thread filter lost match");
+                document.querySelector("#reviewEditor").close();
+                assign(panel.querySelector("#addReview"),"owner","Plan approval");
+                if (badge() !== "Reviews · 2") throw new Error("Standalone plan decision");
+                panel.querySelector("[data-edit]").click();
+                document.querySelector("#clearReview").click();
+                if (badge() !== "Reviews · 1") throw new Error("Clear thread decision");
+                gateData.pulls[0].state = "merged";
+                window.receiveReviews(JSON.stringify(gateData));
+                if (badge() !== "Reviews" || panel.textContent.includes("Explicit <em>merge</em> ask"))
+                    throw new Error("Merged PR remained actionable");
+                gateData.pulls[0].state = "open";
+                window.receiveReviews(JSON.stringify(gateData));
+                button(293).click();
+                document.querySelector("#clearReview").click();
+                window.receiveReviews("{}");
+                if (!panel.textContent.includes("PR cache unavailable")) throw new Error("Missing review warning");
+                document.querySelector("#usageTab").click();
+                if (!panel.hidden || document.body.scrollWidth > innerWidth) throw new Error("Usage tab overflow");
                 return [innerWidth, innerHeight, document.body.scrollWidth, document.body.scrollHeight];
                 """,arguments:["payload":payload,"expected":providers.count == 3 ? 8 : 14],in:nil,contentWorld:.page)
                 print(width,height,result ?? "no result")
@@ -143,7 +248,60 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             let bitmap = NSBitmapImageRep(data:image.tiffRepresentation!)!
             try bitmap.representation(using:.png,properties:[:])!.write(to:
                 URL(fileURLWithPath:".build/test-\(width)x\(height).png"))
+            if [1280, 1920, 520].contains(width) {
+                for state in ["empty","populated","long"] {
+                    _ = try await web.callAsyncJavaScript("""
+                        const ago = minutes => new Date(Date.now() - minutes * 60000).toISOString();
+                        const source = {project:"Field Notes",projectID:"notes",thread:"Offline map sync",id:"offline",
+                            threadKey:"t:offline",stamp:ago(14)};
+                        const pull = {...source,repo:"studio/field-notes",number:42,pullKey:"p:demo",host:"github.com",
+                            state:"open",title:"Cache trail maps for offline use",checks:"passing",decision:"review-required"};
+                        let gates = [{...source,rule:"Release policy · Main branch approval",decision:"Merge offline maps into the main branch?",
+                            pr:"studio/field-notes#42",pullKey:pull.pullKey},
+                            {...source,project:"Night Garden",projectID:"garden",thread:"Moth flight study",threadKey:"t:moth",
+                            stamp:ago(185),rule:"Art direction · Motion checkpoint",decision:"Approve the slower flight pattern for the next playtest?"}];
+                        if (state === "long") gates = Array.from({length:20},(_,i)=>({...gates[i%2],
+                            decision:"Approve the revised download limits for trail maps before we roll out offline access to the remaining regions?",
+                            rule:"Release guidance · Regional storage allowances and low-bandwidth access · Phase " + (i+1),
+                            thread:"Verify fallback behavior for maps downloaded before the storage limit changed",
+                            stamp:ago(14+i*65)}));
+                        const sample = {threads:[source],gates:state==="empty"?[]:gates,
+                            pulls:state==="empty"?[]:[pull,{...pull,number:292,projectID:"one",repo:"org/repo",pullKey:"p:second",
+                                title:"Tune elevation markers",thread:"Hill shading",decision:"changes-requested",stamp:ago(1500)}],
+                            requests:state==="empty"?[]:[{...source,kind:"permission",stamp:ago(35),thread:"Import trail photos"}]};
+                        window.receiveReviews(JSON.stringify(sample));
+                        document.querySelector("#reviewsTab").click();
+                        const panel = document.querySelector("#reviews");
+                        const lists = [...panel.querySelectorAll(".reviewList")];
+                        panel.scrollTop = 0;
+                        lists.forEach(list => list.scrollTop = 0);
+                        if (panel.scrollWidth > panel.clientWidth || lists.some(list => list.scrollWidth > list.clientWidth + 1) ||
+                            document.body.scrollHeight > innerHeight + 1 || window.scrollY)
+                            throw new Error("Reviews clipped at " + innerWidth + " " + state);
+                        if (state === "empty" && (!panel.textContent.includes("No decisions waiting") ||
+                            panel.querySelector(".decision"))) throw new Error("Empty reviews");
+                        if (state !== "empty" && (!panel.textContent.includes("Agent reviews") || !panel.textContent.includes("14m ago") ||
+                            !panel.querySelector(".ownerPane [data-key='p:demo']"))) throw new Error("Decision metadata");
+                        if (state === "long") {
+                            const scroller = innerWidth < 900 ? panel : lists[0];
+                            scroller.scrollTop = 200;
+                            if (!scroller.scrollTop || lists[1].scrollTop || window.scrollY) throw new Error("Decision scrolling");
+                            scroller.scrollTop = 0;
+                        }
+                        """, arguments:["state":state],in:nil,contentWorld:.page)
+                    try await Task.sleep(for:.milliseconds(80))
+                    let reviewConfig = WKSnapshotConfiguration()
+                    reviewConfig.snapshotWidth = NSNumber(value:min(width,1152)/2)
+                    let capture = try await web.takeSnapshot(configuration:reviewConfig)
+                    let reviewImage = NSBitmapImageRep(data:capture.tiffRepresentation!)!
+                    try reviewImage.representation(using:.png,properties:[:])!.write(to:
+                        URL(fileURLWithPath:".build/reviews-\(state)-\(width)x\(height).png"))
+                }
+                _ = try await web.evaluateJavaScript("document.querySelector('#usageTab').click()")
+            }
         }
+        precondition(openedThreads == Array(repeating:["t:sample","t:details"],count:8).flatMap { $0 },
+            "Thread links must send the selected key only on a trusted click")
         var ag = providers[1], openai = providers[0]
         ag["instanceId"] = "personal/test/antigravity"
         ag["remote"] = true
@@ -205,7 +363,7 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             """, arguments:["json":json],in:nil,contentWorld:.page)
         print("Linked environment view passed")
         _ = try await web.callAsyncJavaScript("""
-            document.querySelector('[data-close]').click();
+            document.querySelector('#accounts [data-close]').click();
             const before = Date.now();
             const test = JSON.parse(json);
             const limits = test[0].usageLimits;
@@ -218,9 +376,10 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             if (document.querySelector('.age.stale')) throw new Error("Stale too early");
             await new Promise(resolve => setTimeout(resolve, 1600));
             if (first === next() || !document.querySelector('.age.stale')) throw new Error("Live tick failed");
-            await new Promise(resolve => setTimeout(resolve, 2000));
-            if (!document.querySelector('.expired') || !document.querySelector('.expired').textContent.includes('Awaiting update'))
-                throw new Error('Reset did not expire');
+            const expired = () => document.querySelector('.expired')?.textContent.includes('Awaiting update');
+            const deadline = before + 6500;
+            while (!expired() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+            if (!expired()) throw new Error('Reset did not expire');
             limits.checkedAt = new Date().toISOString();
             limits.windows[0].resetsAt = new Date(Date.now()+3600000).toISOString();
             limits.windows[0].usedPercent = 20;
@@ -229,6 +388,160 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
                 !document.querySelector('.Work').textContent.includes('80%')) throw new Error("New reading missed");
             """, arguments:["json":json],in:nil,contentWorld:.page)
         print("Live clock, stale transition, reset and refresh passed")
+        let configuredProviders = providers + [
+            provider("claude-personal","claudeAgent","Claude Plus","Plus",regular),
+            provider("claude-secondary","claudeAgent","Claude Max","Max",regular)
+        ]
+        let configurationData = String(decoding:try JSONSerialization.data(withJSONObject:configuredProviders),as:UTF8.self)
+        _ = try await web.callAsyncJavaScript("""
+            const payload = {data,settings:"{}",screens:[]};
+            window.receive(payload);
+            const choose = (selector, value) => {
+                const menu = document.querySelector(selector);
+                menu.value = value;
+                menu.dispatchEvent(new Event("change", {bubbles:true}));
+            };
+            document.querySelector("#settings").click();
+            document.querySelector('[data-remove="work-google"]').click();
+            choose("#add-Personal", "claudeAgent");
+            choose("#account-1", "claude-personal");
+            choose("#add-Personal", "claudeAgent");
+            choose("#account-2", "claude-secondary");
+            document.querySelector("#rescan").click();
+            window.receive(payload);
+            if (document.querySelector("#account-2").value !== "claude-secondary")
+                throw new Error("Rescan discarded draft selection");
+            document.querySelector("#save").click();
+            """, arguments:["data":configurationData],in:nil,contentWorld:.page)
+        _ = try await web.callAsyncJavaScript("""
+            const check = () => {
+                const next = document.querySelector("#nextQuota");
+                const previous = document.querySelector("#previousQuota");
+                const names = [];
+                while (!previous.disabled) previous.click();
+                while (true) {
+                    if (document.querySelector(".Work")?.textContent.includes("Antigravity"))
+                        throw new Error("Removed Work account reappeared");
+                    names.push(...[...document.querySelectorAll(".Personal .accountName")].map(node => node.textContent));
+                    if (next.disabled) break;
+                    next.click();
+                }
+                while (!previous.disabled) previous.click();
+                if (names.join(",") !== "Claude Plus,Claude Max")
+                    throw new Error("Unexpected accounts on the board");
+            };
+            check();
+            settings = undefined;
+            window.receive({data,settings:saved,screens:[]});
+            check();
+            document.querySelector("#settings").click();
+            for (const button of [...document.querySelectorAll("fieldset:first-child [data-remove]")]) {
+                document.querySelector('[data-remove="' + button.dataset.remove + '"]').click();
+            }
+            document.querySelector('#accounts [data-close]').click();
+            check();
+            if (!document.querySelector(".Work article")) throw new Error("Cancel removed Work cards");
+            document.querySelector("#settings").click();
+            document.querySelector('[data-remove-group="Work"]').click();
+            document.querySelector('[data-remove-group="Personal"]').click();
+            const addSection = (id, name) => {
+                document.querySelector("#addSection").click();
+                const input = document.querySelector("#name-section-" + id);
+                input.value = name;
+                input.dispatchEvent(new Event("input", {bubbles:true}));
+            };
+            addSection(1, "Studio <test>");
+            const choose = (selector, value) => {
+                const menu = document.querySelector(selector);
+                menu.value = value;
+                menu.dispatchEvent(new Event("change", {bubbles:true}));
+            };
+            choose("#add-section-1", "claudeAgent");
+            choose("#account-3", "claude-personal");
+            addSection(2, "Side projects");
+            addSection(3, "Shared");
+            document.querySelector("#save").click();
+            """, arguments:["data":configurationData,"saved":saved],in:nil,contentWorld:.page)
+        _ = try await web.callAsyncJavaScript("""
+            settings = undefined;
+            window.receive({data,settings:saved,screens:[]});
+            const headings = [...document.querySelectorAll("#board h2")].map(node => node.textContent);
+            if (headings.join(",") !== "Studio <test>,Side projects" ||
+                !document.querySelector(".section-1 .track") || Object.keys(settings.assignments).length !== 1)
+                throw new Error("Custom sections or their account assignments did not persist");
+            document.querySelector("#nextQuota").click();
+            if (document.querySelector("#board h2").textContent !== "Shared") throw new Error("Third section missing");
+            document.querySelector("#previousQuota").click();
+            const threads = document.querySelector("#threadStrip");
+            if (threads.getBoundingClientRect().top < document.querySelector("#board").getBoundingClientRect().bottom - 1)
+                throw new Error("Threads should stay below multiple sections");
+            document.querySelector("#settings").click();
+            for (const id of ["section-2", "section-3"]) {
+                document.querySelector('[data-remove-group="' + id + '"]').click();
+            }
+            document.querySelector("#save").click();
+            const section = document.querySelector("#board section").getBoundingClientRect();
+            const panel = threads.getBoundingClientRect();
+            if (threads.hidden || panel.left <= section.right || panel.top >= section.bottom ||
+                getComputedStyle(document.querySelector("#threadCards")).flexDirection !== "column")
+                throw new Error("Threads should stack beside the single section");
+            const cardHeight = document.querySelector("#board article").getBoundingClientRect().height;
+            const thread = {title:"Top-level coordinator", model:"Codex", running:true, activity:"agentsWorking"};
+            window.receiveThreads(JSON.stringify({rows:Array.from({length:30}, () => thread)}));
+            const list = document.querySelector("#threadCards");
+            if (!list.querySelector(".model").textContent.includes("Delegated work") ||
+                !document.querySelector("#threadCount").textContent.includes("30 active"))
+                throw new Error("Coordinator activity missing from Threads");
+            if (list.scrollHeight <= list.clientHeight || threads.getBoundingClientRect().bottom > innerHeight ||
+                document.body.scrollHeight > innerHeight + 1)
+                throw new Error("Only the Threads list should overflow");
+            list.scrollTop = 100;
+            if (list.scrollTop === 0 || window.scrollY !== 0 ||
+                document.querySelector("#board article").getBoundingClientRect().height !== cardHeight)
+                throw new Error("Thread scrolling changed the quota layout");
+            document.querySelector("#showThreads").click();
+            if (!document.querySelector("#threadDetails").open ||
+                !document.querySelector("#threadRows .model").textContent.includes("Delegated work"))
+                throw new Error("Side panel lost coordinator details");
+            document.querySelector("#threadDetails").close();
+            const test = JSON.parse(data);
+            const claude = test.find(p => p.instanceId === "claude-personal");
+            const [quotaWindow] = claude.usageLimits.windows;
+            claude.usageLimits.windows = Array.from({length:30}, (_, index) =>
+                ({...quotaWindow, id:"window-" + index, label:"Window " + index}));
+            window.receive({data:JSON.stringify(test),screens:[]});
+            const labels = [];
+            const next = document.querySelector("#nextQuota");
+            const previous = document.querySelector("#previousQuota");
+            if (next.disabled) throw new Error("Oversize account never created a continuation page");
+            while (true) {
+                const card = document.querySelector("#board article");
+                if (document.querySelector("#board h2").textContent !== "Studio <test>" ||
+                    card.getBoundingClientRect().bottom > document.querySelector("#board").getBoundingClientRect().bottom)
+                    throw new Error("Clipped continuation page");
+                labels.push(...[...card.querySelectorAll(".label")].map(node => node.textContent));
+                if (next.disabled) break;
+                next.click();
+            }
+            if (labels.length !== 30 || new Set(labels).size !== 30) throw new Error("Quota windows were lost or repeated");
+            while (!previous.disabled) previous.click();
+            window.receive({data,screens:[]});
+            """, arguments:["data":configurationData,"saved":saved],in:nil,contentWorld:.page)
+        web.frame.size = NSSize(width:720,height:800)
+        _ = try await web.callAsyncJavaScript("""
+            const section = document.querySelector("#board section").getBoundingClientRect();
+            const panel = document.querySelector("#threadStrip").getBoundingClientRect();
+            if (panel.top < section.bottom || getComputedStyle(document.querySelector("#threadCards")).flexDirection !== "row")
+                throw new Error("Threads should move below the section on narrow windows");
+            document.querySelector("#settings").click();
+            document.querySelector('[data-remove-group="section-1"]').click();
+            document.querySelector("#save").click();
+            if (document.querySelector("#board section") || !document.querySelector("#board button"))
+                throw new Error("Empty dashboard cannot be configured");
+            document.querySelector("#board button").click();
+            if (!document.querySelector("#accounts").open) throw new Error("Empty dashboard editor did not open");
+            """, arguments:[:],in:nil,contentWorld:.page)
+        print("Account layout, saved settings and responsive Threads placement passed")
         exit(0)
     }
 }

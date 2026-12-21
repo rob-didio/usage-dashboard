@@ -10,10 +10,11 @@
   <script defer src="attribution.js"></script>
   <script defer src="dashboard.js"></script>
   <script defer src="threads.js"></script>
+  <script defer src="reviews.js"></script>
 </head>
 <body>
   <header>
-    <h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M4 19v-7M12 19V4"/><path stroke="#67d6bc" d="M20 19V9"/></svg>Usage</h1>
+    <div class="switch views" role="group" aria-label="Dashboard view"><button id="usageTab" aria-pressed="true" aria-controls="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M4 19v-7M12 19V4"/><path stroke="#67d6bc" d="M20 19V9"/></svg>Usage</button><button id="reviewsTab" aria-controls="reviews" aria-pressed="false">Reviews</button></div>
     <span id="status">Reading T3 Code…</span>
     <div class="switch">
       <button id="remaining" aria-pressed="true">Remaining</button>
@@ -23,33 +24,63 @@
       <button data-icon="refresh" id="refresh" title="Reload T3 cache (⌘R)"></button>
       <button data-icon="settings" id="settings" title="Manage accounts"></button>
       <i></i>
-      <button data-icon="monitor" id="monitor" title="Choose a display for full screen"></button>
-      <button data-icon="expand" id="expand" title="Toggle full screen (⌃⌘F)"></button>
+      <button data-icon="monitor" id="monitor" title="Choose a display"></button>
     </nav>
   </header>
-  <main id="board"></main>
-  <aside id="threadStrip" hidden aria-label="Thread usage on this Mac">
-    <div class="threadControls">
-      <button id="showThreads" aria-label="View thread usage on this Mac">
-        <span>Threads ↗</span><small id="threadCount"></small>
-      </button>
-      <div class="switch rateSwitch" role="group" aria-label="Thread rate">
-        <button data-rate="tokens" aria-pressed="true">Tokens/min</button>
-        <button data-rate="cost" aria-pressed="false" title="Estimated USD at T3’s cached API prices">Cost/min</button>
+  <div id="views">
+  <div id="overview">
+    <main id="board"></main>
+    <aside id="threadStrip" hidden aria-label="Top-level thread usage on this Mac">
+      <div class="threadControls">
+        <button id="showThreads" aria-label="View top-level thread usage on this Mac">
+          <span>Threads ↗</span><small id="threadCount"></small>
+        </button>
+        <div class="switch rateSwitch" role="group" aria-label="Thread rate">
+          <button data-rate="tokens" aria-pressed="true">Tokens/min</button>
+          <button data-rate="cost" aria-pressed="false" title="Estimated USD at T3’s cached API prices">Cost/min</button>
+        </div>
       </div>
-    </div>
-    <div id="threadCards"></div>
-  </aside>
+      <div id="threadCards"></div>
+    </aside>
+  </div>
   <footer>
     <div id="next"></div>
+    <div id="quotaPager" role="group" aria-label="Quota pages" hidden>
+      <button data-icon="previous" id="previousQuota" title="Previous quota page"></button>
+      <span id="quotaPage" aria-live="polite"></span>
+      <button data-icon="forward" id="nextQuota" title="Next quota page"></button>
+    </div>
     <span id="legend"><i></i> Window pace</span>
     <time></time>
   </footer>
+  <div id="reviews" hidden>Reading local review data…</div>
+  </div>
+  <dialog id="reviewEditor" aria-labelledby="reviewHeading">
+    <form id="reviewForm">
+      <div class="title"><h2 id="reviewHeading">Review ownership</h2><button type="button" data-close data-icon="close" title="Close"></button></div>
+      <p id="reviewTarget"></p>
+      <div id="threadPicker">
+        <label>Project<select id="reviewProject"></select></label>
+        <label>Find by title<input type="search" id="reviewFilter" placeholder="Filter this project’s threads"></label>
+        <label>Thread<select id="reviewThread"></select></label>
+      </div>
+      <label>Responsibility<select id="reviewRole" required>
+        <option value="">Choose who is responsible</option>
+        <option value="owner">Needs you · Mandatory decision</option>
+        <option value="agent">Agent review or work</option>
+        <option value="optional">Optional feedback</option>
+      </select></label>
+      <label>Project rule or reason<input id="reviewReason" required maxlength="200" placeholder="What decision or work is due?"></label>
+      <p>Choose Needs you only for an explicit decision required from you now. This local note grants no approval and sends nothing to T3.</p>
+      <div class="actions"><button type="button" id="clearReview">Clear assignment</button><button class="primary">Save</button></div>
+    </form>
+  </dialog>
   <dialog id="accounts">
     <div class="title"><h2>Accounts</h2><button data-close data-icon="close" title="Close"></button></div>
     <p id="sourceHelp"></p>
     <p>Usage Dashboard is unofficial. T3 Tools, Inc. does not maintain, sponsor or endorse it.</p>
     <div id="mappings"></div>
+    <button id="addSection">Add section</button>
     <p>Antigravity identifies the T3 instance only. Assign a local instance to Work only after signing in to your work Google account.</p>
     <div class="actions"><button id="t3">Show T3 Code ↗</button><button id="rescan">Rescan</button><button class="primary" id="save">Save</button></div>
   </dialog>
