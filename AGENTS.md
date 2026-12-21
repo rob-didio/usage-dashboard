@@ -1,5 +1,9 @@
 # Usage Dashboard
 
+## Running the development build
+
+After changing the app, run `make run` and verify the running dashboard is the latest local build before handing it back.
+
 ## Zero token use at runtime
 
 The running dashboard must consume **zero additional AI tokens**. Apply this to every feature, including startup, automatic refresh, manual actions, background work, error recovery and any companion processes.

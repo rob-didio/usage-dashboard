@@ -16,7 +16,8 @@
   color: var(--text);
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+html, body { height: 100%; overflow: hidden; }
+body { margin: 0; display: flex; flex-direction: column; }
 button, select { border: 1px solid transparent; border-radius: .5rem; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
 button { display: inline-flex; align-items: center; justify-content: center; gap: .45em; padding: .5em; }
 button:hover, select:hover { color: white; background: #ffffff0d; }
@@ -28,7 +29,7 @@ h1 { font-size: 1.4rem; display: flex; gap: .55em; align-items: center; }
 h1 svg { color: var(--purple); }
 svg { width: 1.18em; height: 1.18em; flex-shrink: 0; }
 header, footer, nav, .switch, .title, .line, .group, #next, #legend, .timer, #status, .actions { display: flex; align-items: center; }
-header, footer { padding: 0 var(--side); gap: 1.25rem; }
+header, footer { flex: none; padding: 0 var(--side); gap: 1.25rem; }
 header { border-bottom: 1px solid var(--border); min-height: 4.4rem; }
 #status, small, .plan, footer, .timer { color: var(--muted); }
 #status, small { font-size: .84rem; }
@@ -40,24 +41,32 @@ header { border-bottom: 1px solid var(--border); min-height: 4.4rem; }
 .switch button[aria-pressed=true] { color: #fff; background: #383940; box-shadow: 0 1px 4px #0003; border-color: #ffffff0a; border-radius: .43rem; }
 nav { gap: .12em; }
 nav i { height: 1.1em; width: 1px; background: var(--border); margin: 0 .45rem; }
-main { flex: 1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: clamp(20px,2.35vw,72px); padding: 0 var(--side) var(--gap); }
-section { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
-.Work { --accent: var(--purple); }
+#overview { flex: 1; min-height: 0; display: flex; flex-direction: column; --column-gap: clamp(20px,2.35vw,72px); }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: minmax(0,1fr); gap: var(--column-gap); padding: 0 var(--side) var(--gap); }
+section { align-self: start; display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+#board { position: relative; --accent: var(--purple); }
+.quotaMeasure { position: absolute; inset: 0 auto auto 0; height: 0; visibility: hidden; overflow: clip; }
+.singleSection #board { grid-template-columns: min(100%, 800px); justify-content: center; }
 .Personal { --accent: var(--green); }
 .group { padding-top: calc(1.35 * var(--gap)); padding-bottom: .2em; gap: .65em; }
 .group svg { color: var(--accent); width: 1.35em; height: 1.35em; }
+.group h2, #next strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group small { flex-shrink: 0; }
 h2 { font-size: 1.35rem; }
 small { margin-left: auto; }
-article { flex: var(--weight) 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: .93rem; padding: 0 var(--pad) .45em; display: flex; flex-direction: column; }
+article { background: var(--card); border: 1px solid var(--border); border-radius: .93rem; padding: 0 var(--pad) .45em; }
 .title { gap: .7rem; }
 article .title { padding: .98rem 0; border-bottom: 1px solid var(--border); }
 h3 { font-size: 1.18rem; }
+.accountName { display: block; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72em; font-weight: 400; color: var(--muted); }
+.emptyGroup, #addSection { align-self: flex-start; justify-self: start; border-color: var(--border); }
+#board > .emptyGroup { margin-top: var(--gap); }
 .logo { width: 1.6rem; height: 1.6rem; }
 .plan, .badge { font-size: .83rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge { flex-shrink: 0; border-radius: .38em; background: #ffffff09; padding: .26em .65em; color: #c1c1ce; margin-left: auto; font-size: .76rem; }
 .stale { color: #f5c480; }
-.rows { flex: auto; display: flex; flex-direction: column; }
-.row { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: .46rem; padding: .6rem 0 .72rem; }
+.rows { display: flex; flex-direction: column; }
+.row { display: flex; flex-direction: column; gap: .46rem; padding: .6rem 0 .72rem; }
 .line { gap: .88em; }
 .label { font-weight: 500; color: #dcdee6; }
 .timer { margin-left: auto; gap: .42em; font-size: .92rem; white-space: nowrap; }
@@ -78,11 +87,14 @@ h3 { font-size: 1.18rem; }
 .missing .logo { opacity: .68; }
 .missing button, .actions button { margin-left: auto; border: 1px solid #393a43; padding: .48em .82em; color: #dcdee7; font-size: .85rem; }
 footer { font-size: .86rem; min-height: 3.8rem; }
-#next { gap: .6em; }
+#next { flex: 1; min-width: 0; gap: .6em; }
+.nextLabel { white-space: nowrap; }
 #next strong, #next b { font-weight: 500; color: #dddde5; }
-#next strong { margin-left: .4em; }
 #next b { color: var(--muted); }
-#legend { margin-left: auto; gap: .64em; }
+#quotaPager:not([hidden]) { display: flex; flex: none; align-items: center; gap: .35em; }
+#quotaPager button { padding: .25em; }
+#quotaPager button:disabled { opacity: .35; cursor: default; }
+#legend { gap: .64em; }
 #legend i { width: 2px; height: 1em; background: #eee; }
 time { border-left: 1px solid var(--border); padding-left: 1.25rem; }
 dialog { font-size: clamp(15px,1rem,21px); background: #1d1e24; color: var(--text); width: min(94vw,35em); border: 1px solid #3b3d48; border-radius: 1em; padding: 1.4em; box-shadow: 0 25px 70px #0006; }
@@ -90,7 +102,13 @@ dialog::backdrop { background: #08090cbd; }
 dialog h2 { font-size: 1.25em; }
 dialog .title { justify-content: space-between; }
 dialog p { font-size: .9em; color: #bcbecb; line-height: 1.52; margin: 1em 0; }
-#mappings label { display: grid; grid-template-columns: 40% 60%; align-items: center; font-size: .9em; margin-top: .6em; }
+#mappings fieldset { min-width: 0; margin: 0 0 .8em; padding: .5em .7em .7em; border: 1px solid var(--border); border-radius: .55em; }
+.sectionEditor { display: flex; gap: .4em; margin-bottom: .65em; }
+.sectionEditor input { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: .5rem; background: var(--bg); color: var(--text); padding: .4em .55em; font: inherit; font-weight: 600; }
+.sectionEditor button { flex: none; font-size: .85em; }
+.mapping { display: flex; align-items: center; gap: .3em; margin-bottom: .4em; }
+.mapping label { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(6.6em, 25%) minmax(0, 1fr); align-items: center; font-size: .9em; }
+.addAccount { width: auto; max-width: 100%; font-size: .9em; }
 select { background: var(--bg); color: var(--text); padding: .5em; border-color: var(--border); width: 100%; text-overflow: ellipsis; }
 .actions { gap: .6em; margin-top: 1.4em; }
 .actions button { font-size: .92em; margin: 0; }
@@ -112,10 +130,9 @@ select { background: var(--bg); color: var(--text); padding: .5em; border-color:
 }
 @media (max-width: 775px) {
   main { grid-template-columns: 1fr; gap: .35em; }
-  time, h1 svg, nav i { display: none; }
+  time, h1 svg, nav i, .nextLabel { display: none; }
   nav button { padding: .4em; }
   .switch button { padding-inline: .55em; }
-  #next { flex-wrap: wrap; }
 }
 @media (max-height: 640px) {
   article .title { padding: .45rem 0; }
@@ -150,7 +167,7 @@ select { background: var(--bg); color: var(--text); padding: .5em; border-color:
   .title .age { margin-left: auto; }
 }
 
-/* The quota columns keep the rest of the screen. Extra threads scroll horizontally. */
+/* The docked strip scrolls horizontally. The side panel scrolls vertically. */
 #threadStrip:not([hidden]) { display: flex; margin: 0 var(--side); background: var(--card); border: 1px solid var(--border); border-radius: .85rem; overflow: hidden; flex: none; }
 .threadControls { display: flex; flex-direction: column; justify-content: center; padding: .4rem .8rem; gap: .26rem; }
 #showThreads { padding: .15rem .25rem; justify-content: space-between; gap: .6rem; color: var(--text); font-size: .94rem; }
@@ -159,7 +176,7 @@ select { background: var(--bg); color: var(--text); padding: .5em; border-color:
 .rateSwitch button { padding: .36em .64em; white-space: nowrap; }
 #detailSwitch { margin-left: auto; }
 #detailSwitch .rateSwitch { font-size: .85em; }
-#threadCards { min-width: 0; flex: 1; display: flex; overflow-x: auto; align-items: stretch; }
+#threadCards { min-width: 0; min-height: 0; flex: 1; display: flex; overflow-x: auto; align-items: stretch; overscroll-behavior: contain; }
 .threadCard { flex: 1 0 29%; min-width: 17rem; display: grid; grid-template-columns: minmax(0,1fr) auto; text-align: left; border-left: 1px solid var(--border); border-radius: 0; padding: .6rem 1rem; gap: .22rem .6rem; font-size: .9rem; }
 .threadCard .speed { grid-column: 2; grid-row: 1; text-align: right; }
 .threadCard .sum { text-align: right; }
@@ -171,6 +188,10 @@ select { background: var(--bg); color: var(--text); padding: .5em; border-color:
 .threadCard .speed[title] { cursor: help; }
 .threadName, .model { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .threadName, .threadTotal { color: var(--text); font-weight: 550; }
+.threadCard[data-thread-key] .threadName, button.threadName { color: var(--purple); }
+.threadCard[data-thread-key] .threadName::after, button.threadName::after { content: " ↗"; }
+button.threadName { display: block; max-width: 100%; padding: 0 .15em; border: 0; text-align: left; }
+button.threadName:hover, .threadCard[data-thread-key]:hover .threadName { text-decoration: underline; }
 .running .threadName::before { content: ""; display: inline-block; width: .5em; height: .5em; background: var(--green); border-radius: 50%; margin: 0 .5em .1em 0; }
 .model, .sum, .speed small, .noThreads { font-size: .8rem; color: var(--muted); font-weight: 400; }
 .noThreads { align-self: center; }
@@ -182,6 +203,27 @@ select { background: var(--bg); color: var(--text); padding: .5em; border-color:
 .threadRow > :first-child { min-width: 0; text-align: left; }
 .threadRow .model { font-size: .87em; margin-top: .3em; }
 .threadHead { position: sticky; top: 0; color: var(--muted); background: #1d1e24; z-index: 1; }
+@media (min-width: 776px) {
+  #overview.singleSection:has(#threadStrip:not([hidden])) {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    grid-template-rows: minmax(0,1fr);
+    gap: var(--column-gap);
+    padding-inline: var(--side);
+  }
+  .singleSection:has(#threadStrip:not([hidden])) #board { padding-inline: 0; }
+  .singleSection #threadStrip:not([hidden]) {
+    align-self: start;
+    flex-direction: column;
+    max-height: calc(100% - 2.35 * var(--gap));
+    margin: calc(1.35 * var(--gap)) 0 var(--gap);
+  }
+  .singleSection .threadControls { flex: none; flex-direction: row; align-items: center; justify-content: space-between; gap: .6em; border-bottom: 1px solid var(--border); }
+  .singleSection #threadCards { flex-direction: column; overflow: hidden auto; }
+  .singleSection .threadCard { flex: none; min-width: 0; border-left: 0; border-top: 1px solid var(--border); }
+  .singleSection .threadCard:first-child { border-top: 0; }
+  .singleSection .noThreads { padding: .6rem 1rem; align-self: flex-start; }
+}
 @media (min-width: 776px) {
   :root.dense:has(#threadStrip:not([hidden])) { --gap: 1vh; font-size: clamp(11px,min(1.45vw,1.78vh),32px); }
   :root:not(.dense):has(#threadStrip:not([hidden])) { --gap: 1.25vh; }
@@ -242,3 +284,76 @@ select { background: var(--bg); color: var(--text); padding: .5em; border-color:
 .attributed:has(.part1.segment:hover) .shareEntry.part1,
 .attributed:has(.part2.segment:hover) .shareEntry.part2,
 .attributed:has(.part3.segment:hover) .shareEntry.part3 { color:var(--part); }
+
+/* Keep quota measurements and the Threads scroller intact while viewing reviews. */
+#views { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.views { margin-left: 0; font-size: .96rem; }
+.views svg, #reviews button { color: var(--purple); }
+.reviewMode #overview, .reviewMode footer { visibility: hidden; }
+.reviewMode header > :is(#status,.switch:not(.views)) { display: none; }
+.reviewMode nav { margin-left: auto; }
+#reviewEditor label { display: block; margin-top: .75em; }
+#reviewEditor input, #reviewEditor select { margin-top: .35em; }
+#reviewEditor input { background: var(--bg); color: inherit; width: 100%; font: inherit; border: 1px solid var(--border); padding: .55em; border-radius: .5em; }
+#reviewTarget, #reviews h3 { overflow-wrap: anywhere; }
+#clearReview[hidden] { display: none; }
+#reviewsTab.waiting { color: #f4c384; }
+#reviews { position: absolute; inset: 0; background: var(--bg); overflow-wrap: anywhere; font-size: clamp(15px,min(1.36vw,2.14vh),32px); }
+#reviews:not([hidden]) { display: flex; flex-direction: column; }
+.reviewWarning { padding: .55em var(--side); color: #f4c384; background: #efb86910; font-size: .9em; }
+.reviewColumns { display: grid; grid-template-columns: minmax(0,1.36fr) minmax(0,1fr); min-height: 0; flex: 1; }
+.reviewPane { min-height: 0; display: flex; flex-direction: column; padding-inline: var(--side); }
+.activityPane { border-left: 1px solid var(--border); background: #141519; }
+.reviewHeading, .reviewHeading h2, .reviewMeta, .reviewLinks { display: flex; align-items: center; gap: .65em; }
+.reviewHeading { min-height: 5em; justify-content: space-between; flex: none; }
+.reviewHeading h2 { font-size: 1.5em; gap: .5em; }
+.decisionCount { font-size: .65em; color: var(--muted); background: #ffffff0c; border-radius: .5em; min-width: 1.8em; text-align: center; padding: .2em .45em; }
+.decisionCount.active { color: #f4c384; background: #efb86919; }
+#reviews small { color: var(--muted); font-size: .82em; white-space: nowrap; }
+.reviewList { overflow: auto; min-height: 0; margin-inline: -.4em; padding: 0 .4em 1em; overscroll-behavior: contain; }
+.reviewList:focus-visible { outline-offset: -2px; }
+#reviews button { font-size: .9em; padding: .25em 0; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+#reviews button[data-key] { display: block; color: var(--purple); }
+#reviews button[data-key]:hover { text-decoration: underline; }
+#reviews button[data-edit], #reviews #addReview { margin-left: auto; padding: .4em .75em; border-color: #3b3d45; font-size: .82em; }
+#reviews #addReview { color: var(--text); }
+.decision, .activityPane .reviewGroup, .emptyReviews { border-radius: .9em; border: 1px solid var(--border); background: var(--card); }
+.decision { padding: 1.15em 1.3em .85em; margin-bottom: .85em; border-left: .22em solid #efb869; }
+.reviewMeta { align-items: baseline; }
+.decision .reviewMeta b { color: #f4c384; font-size: .95em; font-weight: 600; }
+.decision h3 { font-size: 1.34em; line-height: 1.23; margin: .45em 0 .35em; }
+.reviewContext { color: #c2c4cf; font-size: .9em; }
+.reviewContext > span { color: var(--muted); margin-right: .45em; }
+.reviewContext p, .activityRow p { margin-top: .25em; color: var(--muted); }
+.reviewLinks { flex-wrap: wrap; gap: .25em 1em; }
+.reviewLinks > * { min-width: 0; }
+.decision .reviewLinks { margin-top: .95em; padding-top: .6em; border-top: 1px solid var(--border); }
+.reviewLinks details { width: 100%; font-size: .9em; color: var(--muted); }
+.reviewLinks summary { cursor: pointer; }
+.activityPane h2 { font-size: 1.2em; color: #d6d7df; }
+.activityPane h3 { font-size: 1em; margin: 1.45em 0 .65em; }
+.activityPane h3:first-child { margin-top: 0; }
+.activityPane .reviewGroup { margin-bottom: .8em; }
+.activityPane h4 { margin: 0; padding: .85em 1.15em; color: var(--green); font-size: .88em; }
+.activityRow { padding: .8em 1.1em; border-top: 1px solid var(--border); font-size: .92em; }
+.activityRow .reviewLinks { margin-top: .4em; }
+.reviewLinks > b, .reviewLinks > p { width: 100%; }
+.decision .reviewLinks > p { color: var(--muted); font-size: .86em; }
+.activityRow .reviewMeta p, .activityRow .reviewLinks p { font-size: .89em; }
+.activityRow .reviewReason { color: var(--text); margin-top: .45em; }
+.emptyReviews { padding: 2.2em 1.5em; text-align: center; }
+.emptyReviews svg { display: block; margin: 0 auto .5em; font-size: 2em; color: var(--green); }
+.emptyReviews b { font-size: 1.12em; font-weight: 600; }
+.emptyReviews p { margin: .45em auto 0; max-width: 34ch; color: var(--muted); font-size: .92em; }
+@media (max-width: 899px) {
+  #reviews { overflow: auto; }
+  .reviewColumns { display: block; flex: none; }
+  .reviewList { overflow: visible; padding-bottom: .5em; }
+  .reviewHeading { min-height: 4em; }
+  .activityPane { border-left: none; border-top: 1px solid var(--border); }
+  .reviewPane { display: block; }
+}
+@media (max-width: 775px) {
+  .views svg { display: none; }
+  .views { font-size: .84rem; }
+}

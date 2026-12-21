@@ -35,9 +35,28 @@ function shortModel(model) {
     .replace(/^([a-z])/, c => c.toUpperCase()).replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/-astra$/, " Astra").replace(/-sol$/, " Sol");
 }
 
+const orchestrationStatus = {
+  agentsWorking: "Delegated work", waiting: "Waiting", starting: "Starting", queued: "Queued"
+};
 function threadState(row) {
+  if (orchestrationStatus[row.activity]) return orchestrationStatus[row.activity];
   if (row.running) return row.turn == null ? "Waiting for usage" : "Active";
   return row.partial ? "Partial" : "Finished";
+}
+
+function modelLine(row, details = false) {
+  if (details) {
+    return [row.model, threadState(row), row.running && row.partial ? "Partial" : ""].filter(Boolean).join(" · ");
+  }
+  return [orchestrationStatus[row.activity], row.model ? shortModel(row.model) : ""].filter(Boolean).join(" · ");
+}
+
+const threadLink = row => `data-thread-key="${escapeHTML(row.threadKey)}" aria-label="Open ${escapeHTML(row.title)} in T3 Code"`;
+function detailThreadName(row) {
+  const name = escapeHTML(row.title);
+  return row.threadKey
+    ? `<button class="threadName" ${threadLink(row)} title="${name}">${name}</button>`
+    : `<div class="threadName" title="${name}">${name}</div>`;
 }
 
 let threadRows, threadWindows = [];
@@ -55,12 +74,13 @@ function renderThreads() {
   const shown = active.length ? active : rows?.slice(0,3) ?? [];
   $("threadStrip").hidden = false;
   $("threadCount").textContent = active.length ? active.length + " active" : "Recent";
-  const empty = rows ? "No local turns yet" : "Local thread data unavailable";
+  const empty = rows ? "No top-level threads yet" : "Local thread data unavailable";
   $("threadCards").innerHTML = shown.map(r => `
-    <button class="threadCard${r.running ? ' running' : ''}" title="${escapeHTML(r.title)} · ${threadState(r)} · ${escapeHTML(r.model)}">
+    <button class="threadCard${r.running ? ' running' : ''}" ${r.threadKey ? threadLink(r) : ""}
+      title="${escapeHTML(r.title)} · ${escapeHTML(modelLine(r, true))}${r.threadKey ? " · Open in T3 Code" : ""}">
       <span class="threadName">${escapeHTML(r.title)}</span>
       ${rateCell(r, cost, true)}
-      <span class="model">${escapeHTML(shortModel(r.model))}</span>
+      <span class="model">${escapeHTML(modelLine(r))}</span>
       <span class="sum">${cost ? totalPrice(r) :
         `<span title="${tokenTitle(totalTokens(r.tokens))}">${r.partial && r.tokens ? "≥ " : ""}${amount(totalTokens(r.tokens))}</span>`} total</span>
       ${flow(r.minuteTokens)}
@@ -68,8 +88,8 @@ function renderThreads() {
   $("threadSummary").textContent = rows ? `${active.length} active · ${rows.length-active.length} recent · This Mac` : empty;
   $("threadRows").innerHTML = (rows ?? []).map(r => `
     <div class="threadRow${r.running ? ' running' : ''}">
-      <div><div class="threadName" title="${escapeHTML(r.title)}">${escapeHTML(r.title)}</div>
-        <div class="model">${escapeHTML(r.model)} · ${threadState(r)}${r.running && r.partial ? " · Partial" : ""}</div>
+      <div>${detailThreadName(r)}
+        <div class="model">${escapeHTML(modelLine(r, true))}</div>
       </div>
       ${rateCell(r,cost)}${numberCell(r.minuteTokens?.input)}${numberCell(r.minuteTokens?.output)}
       ${numberCell(r.turn)}${numberCell(r.tokens?.input)}${numberCell(r.tokens?.cached)}${numberCell(r.tokens?.output)}
@@ -97,4 +117,14 @@ for (const button of document.querySelectorAll("[data-rate]")) {
     render();
   };
 }
-$("showThreads").onclick = $("threadCards").onclick = () => $("threadDetails").showModal();
+function followThread(event) {
+  const key = event.target.closest("button[data-thread-key]")?.dataset.threadKey;
+  if (!key) return false;
+  if (event.isTrusted) send("threadLink", key);
+  return true;
+}
+$("showThreads").onclick = () => $("threadDetails").showModal();
+$("threadCards").onclick = event => {
+  if (!followThread(event)) $("threadDetails").showModal();
+};
+$("threadRows").onclick = followThread;

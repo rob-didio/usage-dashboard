@@ -54,3 +54,5 @@ IndexedDB/
 *.pfx
 *.mobileprovision
 *.keychain*
+
+/.usage-dashboard-gates/
