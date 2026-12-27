@@ -54,18 +54,99 @@ final class InFlight {
         var pulls: [[String:String]]?
         var revisions = [MainHistory.Revision]()
         var jobs = [Job]()
-        var legacyBranches = [String:String]()
+        var branches = [String:String]()
+        var line: [Place]?
         var metal: Metal?
         var incomplete = false
         var poolAvailable = false
     }
 
+    struct Place: Encodable {
+        let run: String
+        let deadline: Double
+    }
+
     private struct Pool: Decodable {
-        struct Session: Decodable {
-            let state: String
-            let owner, run, preset, hardware, worktree: String?
+        struct Entry: Decodable {
+            let run, preset, owner, worktree: String
+            let state, hardware: String?
+            let deadline: Double?
         }
-        let sessions: [Session]
+        // Older writers omit line. One malformed place must not hide busy slots.
+        struct Row: Decodable {
+            let entry: Entry?
+            init(from decoder: Decoder) { entry = try? Entry(from:decoder) }
+        }
+        let sessions: [Row]
+        let line: [Row]?
+        enum CodingKeys: CodingKey { case sessions, line }
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy:CodingKeys.self)
+            sessions = try fields.decode([Row].self,forKey:.sessions)
+            line = try? fields.decode([Row].self,forKey:.line)
+        }
+    }
+
+    private func branch(_ root: String, _ reviews: Reviews.Snapshot) -> String? {
+        guard let branches = reviews.branches[root], branches.count == 1,
+              let name = branches.first, name.matches("[A-Za-z0-9][A-Za-z0-9._/-]{0,99}") else { return nil }
+        return name
+    }
+
+    private func readPool(_ path: String, now: Double, roots: [String], reviews: Reviews.Snapshot,
+                          runs: inout [String:Job], result: inout Snapshot) {
+        guard let data = LocalFile.bytes(path+"pool.json",limit:131072,privateOnly:true),
+              let pool = try? JSONDecoder().decode(Pool.self,from:data), pool.sessions.count <= 128 else { return }
+        result.poolAvailable = true
+        func live(_ entry: Pool.Entry) -> Bool {
+            guard entry.run.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,95}"),
+                  entry.preset.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,47}"),
+                  entry.owner.matches("[0-9a-f]{16}"),
+                  entry.worktree.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"),
+                  let lock = LocalFile.openFile(path+"alive/"+entry.owner,privateOnly:true) else { return false }
+            return flock(lock.fileDescriptor,LOCK_SH | LOCK_NB) == -1 && errno == EWOULDBLOCK
+        }
+        func record(_ entry: Pool.Entry, resource: String, state: String) {
+            // A worktree label is a lookup key only. Never open a path from the pool.
+            let matches = roots.filter { $0.hasSuffix("/"+entry.worktree) }
+            if matches.count == 1 { result.branches[entry.run] = branch(matches[0],reviews) }
+            let note = runs[entry.run].flatMap { job in
+                job.resource == resource && now - (job.updated ?? 0) <= 120 &&
+                    ["waiting","running"].contains(job.state) ? job : nil
+            }
+            // The lock independently confirms activity. Only the note supplies
+            // revision and start time. Never infer elapsed time from a deadline.
+            runs[entry.run] = Job(schema:1,run:entry.run,preset:entry.preset,resource:resource,
+                state:state,target:note?.target,commit:note?.commit,snapshot:note?.snapshot,
+                started:note?.started,updated:nil)
+        }
+        for row in pool.sessions {
+            guard let entry = row.entry, entry.state == "busy" else { continue }
+            guard let hardware = entry.hardware, hardware.hasSuffix("CPU") || hardware.hasSuffix("GPU"),
+                  live(entry) else { result.poolAvailable = false; continue }
+            record(entry,resource:hardware.hasSuffix("GPU") ? "gpu":"cpu",state:"running")
+        }
+        guard let line = pool.line, line.count <= 512 else { return }
+        result.line = []
+        var seen = Set<String>(), inactive = Set<String>()
+        for row in line {
+            guard let entry = row.entry, let deadline = entry.deadline else { continue }
+            guard deadline >= now, live(entry) else {
+                inactive.insert(entry.run)
+                continue
+            }
+            guard seen.insert(entry.run).inserted else { continue }
+            if let job = runs[entry.run], job.state == "running",
+               job.updated.map({ now - $0 <= 120 }) ?? true { continue }
+            record(entry,resource:"gpu",state:"waiting")
+            result.line?.append(Place(run:entry.run,deadline:deadline))
+        }
+        // A final heartbeat can outlive a waiter. Do not resurrect a dead
+        // place as an unranked wait, or erase a newer running/finished record.
+        for run in inactive.subtracting(seen) where runs[run]?.state == "waiting" && runs[run]?.resource == "gpu" {
+            runs[run] = nil
+            result.branches[run] = nil
+        }
     }
 
     private let history = MainHistory()
@@ -118,33 +199,14 @@ final class InFlight {
                       let data = LocalFile.bytes(dir+"colab/"+name,limit:4096,privateOnly:true),
                       let job = try? decoder.decode(Job.self,from:data), job.run+".json" == name, job.valid(now)
                 else { result.incomplete = true; continue }
-                if job.updated! > runs[job.run]?.updated ?? 0 { runs[job.run] = job }
-            }
-        }
-        let poolPath = home+"/.local/share/"+project+"-colab/"
-        if let data = LocalFile.bytes(poolPath+"pool.json",limit:131072,privateOnly:true),
-           let pool = try? decoder.decode(Pool.self,from:data), pool.sessions.count <= 128 {
-            result.poolAvailable = true
-            for session in pool.sessions where session.state == "busy" {
-                guard let run = session.run, run.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,95}"),
-                      let owner = session.owner, owner.matches("[0-9a-f]{16}"),
-                      let preset = session.preset, preset.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,47}"),
-                      let worktree = session.worktree, worktree.matches("[A-Za-z0-9._-]{1,128}"),
-                      let checkout = roots.first(where:{ $0.hasSuffix("/"+worktree) }),
-                      let hardware = session.hardware, hardware.hasSuffix("CPU") || hardware.hasSuffix("GPU"),
-                      let lock = LocalFile.openFile(poolPath+"alive/"+owner,privateOnly:true),
-                      flock(lock.fileDescriptor,LOCK_SH | LOCK_NB) == -1, errno == EWOULDBLOCK
-                else { result.poolAvailable = false; continue }
-                if runs[run] == nil {
-                    if let branches = reviews.branches[checkout], branches.count == 1,
-                       let branch = branches.first, branch.matches("[A-Za-z0-9][A-Za-z0-9._/-]{0,99}") {
-                        result.legacyBranches[run] = branch
-                    }
-                    runs[run] = Job(schema:1,run:run,preset:preset,resource:hardware.hasSuffix("GPU") ? "gpu":"cpu",
-                                    state:"running",target:nil,commit:nil,snapshot:nil,started:nil,updated:nil)
+                if job.updated! > runs[job.run]?.updated ?? 0 {
+                    runs[job.run] = job
+                    result.branches[job.run] = branch(path,reviews)
                 }
             }
         }
+        let poolPath = home+"/.local/share/"+project+"-colab/"
+        readPool(poolPath,now:now,roots:roots,reviews:reviews,runs:&runs,result:&result)
         result.jobs = runs.values.sorted { $0.run < $1.run }
         return result
     }

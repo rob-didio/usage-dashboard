@@ -555,6 +555,12 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             _ = try await web.callAsyncJavaScript(flightTest,arguments:[:],in:nil,contentWorld:.page)
             print("In Flight pagination and keyboard checks passed",size)
         }
+        web.frame.size = NSSize(width:1800,height:1169)
+        _ = try await web.callAsyncJavaScript(flightTest,arguments:["sampleMode":true],in:nil,contentWorld:.page)
+        let queueCapture = try await web.takeSnapshot(configuration:nil)
+        let queueImage = NSBitmapImageRep(data:queueCapture.tiffRepresentation!)!
+        try queueImage.representation(using:.png,properties:[:])!.write(to:
+            URL(fileURLWithPath:".build/colab-queue-sample.png"))
         exit(0)
     }
 }

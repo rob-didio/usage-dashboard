@@ -62,9 +62,15 @@
 .flightGroup strong { min-width: 2em; text-align: right; }
 .flightGroup i { width: 29%; background: #343541; border-radius: 1em; }
 .flightGroup i i { display: block; height: .45em; background: var(--purple); }
-#flight [data-card=colab] .flightRow { padding-block: .6em; }
-#flight .flightRow .jobInfo { font-size: .9em; flex: 0 1 40%; }
-#flight .jobInfo + b { min-width: 8em; text-align: right; max-width: 22%; }
+#flight [data-card=colab] .flightRow { padding-block: .15em; }
+#flight .flightRow .jobInfo { font-size: .9em; flex: 0 1 36%; text-align: right; }
+#flight .jobState { flex: 0 0 8em; }
+#flight.focused [data-card=colab] .flightRow { padding-block: .46em; }
+#flight [data-card=colab] .flightFoot > span { min-width: 0; }
+@media (max-width: 700px) {
+  #flight .jobState { flex-basis: 6em; }
+  #flight .flightRow .jobInfo { flex-basis: 30%; }
+}
 #flight [data-metal] { color: var(--purple); }
 .flightTag { min-width: 3.2em; font: 600 .85em ui-monospace,monospace; }
 .flightState { text-align: right; max-width: 36%; font-size: .9em; }

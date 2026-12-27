@@ -56,13 +56,23 @@
       }
       merged.sort((a,b) => b.time-a.time);
     }
-    const jobs = data.jobs.map(job => {
+    const current = now();
+    const positions = new Map();
+    let position = 0;
+    for (const place of data.line || []) {
+      positions.set(place.run, place.deadline >= current ? ++position : 0);
+    }
+    const jobs = data.jobs.filter(job => positions.get(job.run) !== 0).map(job => {
       const active = ["running","waiting"].includes(job.state);
-      const expired = active && job.updated != null && now()-job.updated > 120;
-      return {...job, live:active && !expired, expired};
+      const expired = active && job.updated != null && current-job.updated > 120;
+      return {...job, live:active && !expired, expired, position:positions.get(job.run)};
     });
-    const rank = j => j.live ? (j.state === "running" ? 0 : 1) : j.expired ? 2 : 3;
-    jobs.sort((a,b) => rank(a)-rank(b) || (a.live ? a.started-b.started : b.updated-a.updated));
+    // Queue positions apply only to participating GPUs. Keep other reports
+    // outside that order, including CPU waits sorted by their own start time.
+    const rank = j => !j.live ? (j.expired ? 5 : 6) : j.state === "running" ? (j.resource === "cpu" ? 0 : 1) :
+      j.position ? 2 : j.resource === "gpu" ? 3 : 4;
+    jobs.sort((a,b) => rank(a)-rank(b) || (a.position ? a.position-b.position :
+      a.live ? (a.started ?? Infinity)-(b.started ?? Infinity) : b.updated-a.updated));
     return {merged, checked, open, groups:byBranch(open), direct:open.filter(p => p.base === "main"), jobs};
   }
 
@@ -110,27 +120,35 @@
       <div class="flightFoot"><span>${note}</span><div class="flightPages"></div></div></div>`;
   }
   function colab(jobs) {
-    const count = state => jobs.filter(j => j.live && j.state === state).length;
-    const active = [count("running") && count("running")+" running",count("waiting") && count("waiting")+" waiting"].filter(Boolean);
-    const summary = active.join(" · ") || "No confirmed active jobs";
+    const running = jobs.filter(j => j.live && j.state === "running").length;
+    const waiting = jobs.filter(j => j.live && j.state === "waiting");
+    const ordered = waiting.filter(j => j.position).length;
+    const counts = [running && running+" running", waiting.length && waiting.length+" waiting",
+      ordered && ordered+" in GPU queue"];
+    const summary = counts.filter(Boolean).join(" · ") || "No confirmed active jobs";
     const rows = jobs.map(j => {
-      const branch = data.legacyBranches?.[j.run];
+      const branch = Object.hasOwn(data.branches || {},j.run) ? data.branches[j.run] : null;
       const matched = branch && data.pulls?.filter(p => p.head === branch && p.state === "open");
       const topic = branch?.split("/").pop().replace(/^\d+-/,"").replaceAll("-"," ");
-      const legacy = (matched?.length === 1 ? "#"+matched[0].number+" · " : "")+
-        (topic ? topic.replace(/^./,c => c.toUpperCase()) : j.run.slice(-6));
-      const label = !j.started ? legacy+" · "+j.preset : j.target ? j.preset+" · "+j.target : j.preset;
-      const state = j.expired ? "Stale · was "+j.state : j.state.replaceAll("-"," ");
-      const info = j.started ? (j.snapshot ? "Snapshot · " : "")+short(j.commit)+" · "+
-        (j.live ? age(j.started)+" elapsed" : "updated "+age(j.updated)+" ago") : branch || "Legacy pool · lock confirmed";
+      const name = topic && (matched?.length === 1 ? "#"+matched[0].number+" · " : "")+
+        topic.replace(/^./,c => c.toUpperCase());
+      const label = [name, j.target || j.preset, !name && !j.commit && j.run.slice(-6)].filter(Boolean).join(" · ");
+      const state = j.expired ? "Stale · was "+j.state : j.position ? (j.position === 1 ? "Next" : "Queue "+j.position) :
+        j.state === "waiting" && j.resource === "gpu" ? "Unranked wait" : j.state.replaceAll("-"," ");
+      const detail = j.commit ? (j.snapshot ? "Snapshot · " : "")+short(j.commit) : branch;
+      const elapsed = j.started ? (j.live ? age(j.started)+(j.state === "waiting" ? " waiting" : " elapsed") :
+        "updated "+age(j.updated)+" ago") : (j.state === "waiting" ? "Wait unknown" : "Pool confirmed");
       return `<div class="flightRow"><b class="flightTag accent">${esc(j.resource.toUpperCase())}</b>
+        <b class="jobState ${j.expired ? "warn" : tone(j.state)}">${esc(state)}</b>
         <div><b>${esc(label)}</b>${section === "colab" ? "<p>"+esc(j.run)+"</p>" : ""}</div>
-        <div class="dim jobInfo">${esc(info)}</div>
-        <b class="${j.expired ? "warn" : tone(j.state)}">${esc(state)}</b></div>`;
+        <div class="dim jobInfo">${esc([detail,elapsed].filter(Boolean).join(" · "))}</div></div>`;
     });
-    return {head:`<h2>Colab</h2><strong class="${count("running") ? "good" : "warn"}">${summary}</strong>`,
-      rows, note:data.incomplete || !data.poolAvailable ? "Partial coverage · queue unknown" :
-        count("waiting") ? "Reported waits · oldest first" : "Waitlist unconfirmed",
+    const order = ordered ? "GPU order covers participating jobs only. Older worktrees can jump ahead." :
+      data.line ? "No verified GPU positions" : "GPU queue unknown";
+    const notes = [order, waiting.some(j => j.resource === "cpu") && "CPU waits by age",
+      (data.incomplete || !data.poolAvailable) && "Partial coverage"];
+    return {head:`<h2>Colab</h2><strong class="${running ? "good" : "warn"}">${summary}</strong>`,
+      rows, note:notes.filter(Boolean).join(" · "),
       blank:empty("No job records available","Pool coverage may be incomplete")};
   }
   function metalQueue({checked,merged}) {
@@ -347,12 +365,13 @@
     const current = now();
     const deadlines = data.jobs.filter(j => ["waiting","running"].includes(j.state) && j.updated)
       .map(j => j.updated+120);
+    for (const place of data.line || []) deadlines.push(place.deadline);
     if (data.metal) deadlines.push(data.metal.updated+86400);
     const next = Math.min(...deadlines.filter(t => t >= current));
     if (Number.isFinite(next)) expiry = setTimeout(() => {
       render();
       scheduleExpiry();
-    }, (next-current)*1000+10);
+    }, Math.min(2147483647,(next-current)*1000+10));
   }
   window.receiveFlight = json => {
     data = JSON.parse(json);

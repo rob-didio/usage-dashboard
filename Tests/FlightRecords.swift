@@ -44,6 +44,10 @@ func testInFlight(_ directory: URL) throws {
     job["state"] = "running"
     try write(linked+"/colab/test.json",job)
     precondition(read().jobs.map(\.state) == ["running"])
+    precondition(read().branches["test"] == "feature/test")
+    input.branches[tree] = ["feature/test","feature/other"]
+    precondition(read().branches["test"] == nil)
+    input.branches[tree] = ["feature/test"]
     try write(linked+"/colab/test.json",job,mode:0o644)
     precondition(read().jobs.map(\.state) == ["waiting"] && read().incomplete)
     job["run"] = "unsafe"
@@ -62,9 +66,41 @@ func testInFlight(_ directory: URL) throws {
     precondition(read().jobs.count == 1 && !read().poolAvailable)
     precondition(flock(lock.fileDescriptor,LOCK_EX | LOCK_NB) == 0)
     let confirmed = read()
-    precondition(confirmed.jobs.count == 2 && confirmed.legacyBranches["legacy"] == "feature/test")
+    precondition(confirmed.jobs.count == 2 && confirmed.branches["legacy"] == "feature/test")
     try write(pool+"/pool.json",["sessions":[session.merging(["run":"test"]) { _,new in new }]])
     precondition(read().jobs.count == 1)
+    precondition(read().jobs.first?.state == "running" && read().line == nil)
+
+    func place(_ run: String, _ deadline: Double = 1001, _ token: String = owner) -> [String:Any] {
+        ["run":run,"preset":"render","worktree":"unregistered","owner":token,"deadline":deadline]
+    }
+    let unlocked = "0123456789abcdef"
+    try write(pool+"/alive/"+unlocked,[:] as [String:String])
+    let busyGPU = session.merging(["run":"busy","hardware":"T4 GPU"]) { _,new in new }
+    let seats: [Any] = [place("expired",999.99),place("z"),place("busy"),place("dead",1001,unlocked),
+        "bad row",place("a"),place("z"),place("bad-owner",1001,"../lock"),place("stale")]
+    job["resource"] = "gpu"
+    job["state"] = "waiting"
+    for run in ["dead","expired","busy","a","unranked","stale"] {
+        job["run"] = run
+        job["started"] = 700
+        job["updated"] = run == "stale" ? 800 : 999
+        try write(linked+"/colab/"+run+".json",job)
+    }
+    try write(pool+"/pool.json",["sessions":[session,busyGPU],"line":seats] as [String:Any])
+    let mixed = read()
+    precondition(mixed.line?.map(\.run) == ["z","a","stale"])
+    precondition(mixed.jobs.filter { $0.run == "busy" }.map(\.state) == ["running"])
+    precondition(mixed.jobs.first { $0.run == "a" }?.started == 700)
+    precondition(mixed.jobs.first { $0.run == "stale" }?.started == nil)
+    precondition(mixed.jobs.contains { $0.run == "unranked" })
+    precondition(!mixed.jobs.contains { ["dead","expired","bad-owner"].contains($0.run) })
+    let payload = String(decoding:try JSONEncoder().encode(mixed),as:UTF8.self)
+    precondition(!payload.contains(owner) && !payload.contains("unregistered") && !payload.contains(home))
+    try write(pool+"/pool.json",["sessions":[session],"line":"unknown"] as [String:Any])
+    precondition(read().line == nil && read().jobs.contains { $0.run == "legacy" })
+    try write(pool+"/pool.json",["sessions":[session],"line":seats] as [String:Any],mode:0o644)
+    precondition(!read().poolAvailable && read().line == nil)
     try lock.close()
 
     // Only the test fixture builder uses Git. Exercise both loose and packed
