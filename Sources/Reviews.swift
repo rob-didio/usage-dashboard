@@ -9,6 +9,10 @@ struct Reviews {
         var gates = [[String:String]]()
         var gateWarning = false
         var links = [String:URL]()
+        // Local-only metadata, never included in the Reviews payload.
+        var roots = [String:Set<String>]()
+        var projects = [String:String]()
+        var branches = [String:Set<String>]()
         enum CodingKeys: CodingKey { case requests, pulls, threads, gates, gateWarning }
     }
 
@@ -92,17 +96,29 @@ struct Reviews {
           j.value->>'$.number' AS number, j.value->>'$.url' AS url,
           j.value->>'$.snapshot.state' AS state, j.value->>'$.snapshot.title' AS title,
           j.value->>'$.snapshot.syncedAt' AS stamp, j.value->>'$.snapshot.isDraft' AS draft,
+          j.value->>'$.snapshot.baseBranch' AS base, j.value->>'$.snapshot.headBranch' AS head,
+          j.value->>'$.snapshot.mergedAt' AS mergedAt,
           j.value->>'$.snapshot.reviewDecision' AS decision, j.value->>'$.snapshot.checksState' AS checks
         \(source) JOIN json_each(t.payload_json,'$.pullRequests') j
         WHERE j.value->>'$.source' IS NOT 'stack-dismissed'
         ORDER BY stamp DESC, t.updated_at DESC, t.thread_id
         """)
         if let roots = rows("""
-            SELECT \(fields), coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root) AS root
+            SELECT \(fields), coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root) AS root,
+              t.payload_json->>'$.branch' AS branch
             \(source)
             """) {
+            for row in roots {
+                if let id = row["projectID"], let root = row["root"] {
+                    result.roots[id,default:[]].insert(root)
+                    if let branch = row["branch"] { result.branches[root,default:[]].insert(branch) }
+                }
+            }
             readGates(roots,into:&result)
         } else { result.gateWarning = true }
+        for row in rows("SELECT project_id AS projectID, workspace_root AS root FROM projection_projects WHERE deleted_at IS NULL AND archived_at IS NULL") ?? [] {
+            if let id = row["projectID"], let root = row["root"] { result.projects[id] = root }
+        }
         return result
     }
 
@@ -142,6 +158,7 @@ struct Reviews {
                       var row = rows.first(where: { $0["id"] == gate.thread && $0["projectID"] == gate.project }),
                       row["threadKey"] != nil else { continue }
                 row.removeValue(forKey:"root")
+                row.removeValue(forKey:"branch")
                 if let pr = gate.pr {
                     let matches = (result.pulls ?? []).filter {
                         $0["projectID"] == gate.project && $0["host"] == "github.com" &&

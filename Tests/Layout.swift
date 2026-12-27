@@ -16,7 +16,7 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         runner.web.navigationDelegate = runner
         let url = URL(fileURLWithPath: ".build/Usage Dashboard.app/Contents/Resources/index.html")
         runner.web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-        DispatchQueue.main.asyncAfter(deadline:.now()+25) { print("Layout check timed out"); exit(1) }
+        DispatchQueue.main.asyncAfter(deadline:.now()+120) { print("Layout check timed out"); exit(1) }
         app.run()
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -368,16 +368,19 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             const test = JSON.parse(json);
             const limits = test[0].usageLimits;
             limits.checkedAt = new Date(before - 899500).toISOString();
-            limits.windows[0].resetsAt = new Date(before + 2300).toISOString();
+            limits.windows[0].resetsAt = new Date(before + 4300).toISOString();
             const payload = {personalMac:"test",snapshot:true,data:JSON.stringify(test),settings:"{}",screens:[]};
             window.receive(payload);
             const next = () => document.querySelector('#next b').textContent;
             const first = next();
             if (document.querySelector('.age.stale')) throw new Error("Stale too early");
-            await new Promise(resolve => setTimeout(resolve, 1600));
+            // Offscreen WebKit can coalesce timers under load. Wait for the
+            // actual tick, still requiring both changes before the reset.
+            while ((first === next() || !document.querySelector('.age.stale')) && Date.now() < before + 4000)
+                await new Promise(resolve => setTimeout(resolve, 100));
             if (first === next() || !document.querySelector('.age.stale')) throw new Error("Live tick failed");
             const expired = () => document.querySelector('.expired')?.textContent.includes('Awaiting update');
-            const deadline = before + 6500;
+            const deadline = before + 9500;
             while (!expired() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
             if (!expired()) throw new Error('Reset did not expire');
             limits.checkedAt = new Date().toISOString();
@@ -540,8 +543,18 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
                 throw new Error("Empty dashboard cannot be configured");
             document.querySelector("#board button").click();
             if (!document.querySelector("#accounts").open) throw new Error("Empty dashboard editor did not open");
+            document.querySelector("#accounts").close();
             """, arguments:[:],in:nil,contentWorld:.page)
         print("Account layout, saved settings and responsive Threads placement passed")
+        let flightTest = try String(contentsOfFile:"Tests/FlightLayout.js",encoding:.utf8)
+        let sizes = NSScreen.screens.map { $0.frame.size } + [
+            NSSize(width:1280,height:720), NSSize(width:1440,height:900),
+            NSSize(width:1920,height:1080), NSSize(width:520,height:440)]
+        for size in sizes {
+            web.frame.size = size
+            _ = try await web.callAsyncJavaScript(flightTest,arguments:[:],in:nil,contentWorld:.page)
+            print("In Flight pagination and keyboard checks passed",size)
+        }
         exit(0)
     }
 }

@@ -86,6 +86,21 @@ These shares can miss activity outside T3, missing logs and threads absent from 
 
 The dashboard opens in full screen. Use the monitor button to change displays. It remembers that display for the next launch and uses the main display if it is disconnected.
 
+### In Flight
+
+In Flight follows one local T3 project on the selected display. Set its exact GitHub repository in macOS preferences and relaunch the dashboard. Replace the sample value with the owner and repository. The project checkout name must match the repository name.
+
+```sh
+defaults write local.usage-dashboard.mac flightRepository -string example/project
+```
+
+The overview shows the last five merges into local `main`, reported Colab jobs and PRs grouped by destination. Select an epic to follow nested branches, or choose **Into main** for direct PRs. **Expand** uses the whole screen for a section. Use Previous and Next or the arrow keys to page through it. Escape returns to the previous level. On small windows, switch sections above the list. The dashboard never dispatches tests, refreshes Git refs or asks a provider to do work.
+
+- PRs come from active T3 threads. The latest cached sync for each PR wins. An unknown sync time or one over an hour old is flagged as stale. Even recent data may lag GitHub. Checks and reviews describe the cache and do not establish merge readiness. A PR link opens the validated destination externally.
+- Local history follows up to 64 first parents, recognizing GitHub merge subjects and squash subjects ending in a PR number. The tip may be a direct commit. The reader checks object IDs, supports loose and ordinary v2-indexed packed commits, and stops at unavailable or unsupported objects including reference deltas. If the tip is unavailable, dated merged PRs targeting main come from the cache. **Main → Expand → Metal history** shows the last reported render check and only counts later merges when the checkpoint is in that history.
+- While the tab is open the dashboard samples private, regular, owner-only (0600) v1 JSON records in `build/in-flight/` at the project root and registered T3 worktree roots roughly every 16 seconds. Colab jobs in `colab/<run>.json` expire from active counts after 120 seconds. Reported waits are ordered by start time, which does not predict scheduling. The local `~/.local/share/<repository>-colab/pool.json` also supplies older busy sessions with a matching held owner lock. Missing records do not prove an empty queue.
+- The newest valid `metal.json` wins. A paused record wins equal timestamps. Data over 24 hours old is historical and a pause remains visible. Keep all reporting files ignored and free of commands, private logs and secrets. Project, PR, branch and test labels may be visible on screen.
+
 ### Reviews
 
 **Needs you** counts mandatory decisions registered by an agent or explicitly assigned to you on this Mac. Use **Assign** on a PR or pending request, or **Assign a thread** for a plan or named checkpoint without a PR. Choose responsibility and record the project rule or reason. Use **Edit → Clear assignment** when done. This records a local preference, grants no permission and sends nothing to T3.

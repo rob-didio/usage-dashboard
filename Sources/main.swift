@@ -36,6 +36,12 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
     private var fullscreen: Bool { window.styleMask.contains(.fullScreen) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        threads.receiveFlight = { [weak self] json in
+            DispatchQueue.main.async {
+                self?.web.callAsyncJavaScript("window.receiveFlight(data)", arguments:["data":json],
+                                              in:nil, in:.page, completionHandler:nil)
+            }
+        }
         threads.receiveReviews = { [weak self] json,links in
             DispatchQueue.main.async {
                 self?.reviewLinks = links
@@ -178,6 +184,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
             if let screen = NSScreen.screens.first(where: { $0.displayID == body["value"] }) {
                 show(on: screen)
             }
+        case "flight": threads.showFlight(body["value"] == "on")
         case "reviewAssignments":
             if let value = body["value"] { defaults.set(value, forKey:"reviewAssignments") }
         case "threadLink", "reviewLink":

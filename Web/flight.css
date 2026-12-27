@@ -1,0 +1,110 @@
+.flightMode #overview, .flightMode footer { visibility: hidden; }
+.flightMode header > :is(#status,.switch:not(.views)) { display: none; }
+.flightMode nav { margin-left: auto; }
+#flightTitle { display: none; }
+.flightMode #flightTitle { display: flex; align-items: baseline; gap: .8em; font-weight: 600; }
+#flightTitle span { font-size: .8em; font-weight: 400; color: var(--muted); }
+#flight {
+  position: absolute; inset: 0;
+  background: var(--bg);
+  font: 450 clamp(14px,min(1.26vw,2.04vh),36px)/1.24 -apple-system,system-ui,sans-serif;
+  font-variant-numeric: tabular-nums;
+  --amber: #f2bf77;
+  --dim: #b1b4c1;
+  --space: clamp(8px,1.4vh,28px);
+  padding: var(--space) var(--side);
+  gap: var(--space);
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  grid-template-rows: minmax(0,23fr) minmax(0,32fr) minmax(0,45fr);
+  overflow-wrap: anywhere;
+}
+#flight:not([hidden]) { display: grid; }
+#flight.focused { grid-template-rows: minmax(0,1fr); }
+#flight .whole, #flight.focused .flightCard { grid-column: 1/-1; }
+#flight button { padding: .28em .55em; font-size: .9em; color: var(--dim); }
+#flight button:hover { color: white; }
+#flight button:disabled { color: #808390; cursor: default; background: none; }
+#flight .good { color: var(--green); }
+#flight .warn { color: var(--amber); }
+#flight .bad { color: #ff9b94; }
+#flight .accent { color: var(--purple); }
+#flight .dim { color: var(--dim); }
+#flight code { font: .93em ui-monospace,monospace; }
+.flightCard {
+  min-height: 0; min-width: 0; display: flex; flex-direction: column;
+  padding: .56em 1.1em; border-radius: .85em; border: 1px solid var(--border);
+  background: var(--card);
+}
+.flightHead, .flightFoot, .flightTabs, .flightPages, .flightRow, .flightJump {
+  display: flex; align-items: center; gap: .65em;
+}
+.flightHead, .flightFoot { flex: none; min-height: 1.95em; justify-content: space-between; }
+#flight h2 { font-size: 1.13em; }
+.flightHead > strong { margin-left: auto; font-size: .91em; font-weight: 550; }
+#flight [data-expand], #flight [data-back] { color: var(--purple); border-color: #454252; font-size: .82em; white-space: nowrap; }
+.flightFoot { color: var(--dim); border-top: 1px solid #343640; font-size: .86em; padding-top: .32em; }
+.flightPages { gap: .35em; flex: none; white-space: nowrap; }
+#flight .flightPages button { font-size: 1em; color: var(--purple); }
+#flight .flightPages button:disabled { color: #848591; }
+.flightBody { min-height: 0; flex: 1; }
+.flightRow { width: 100%; padding: .46em 0; border-top: 1px solid var(--border); }
+.flightRow:first-child { border-color: transparent; }
+.flightRow > div { flex: 1; min-width: 0; }
+.flightRow p { margin-top: .12em; font-size: .86em; color: var(--dim); }
+#flight b { font-weight: 570; }
+#flight .flightRow button { color: var(--purple); font-size: 1em; padding: .2em; }
+#flight .flightGroup { border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent;
+  text-align: left; padding: .34em .2em; color: var(--text); font-size: 1em; }
+#flight .flightGroup:hover { background: #ffffff08; }
+.flightGroup::before { content: "›"; color: var(--purple); font-size: 1.3em; line-height: .8; }
+.flightGroup b { flex: 1; }
+.flightGroup span { text-align: right; width: 19em; font-size: .87em; }
+.flightGroup strong { min-width: 2em; text-align: right; }
+.flightGroup i { width: 29%; background: #343541; border-radius: 1em; }
+.flightGroup i i { display: block; height: .45em; background: var(--purple); }
+#flight [data-card=colab] .flightRow { padding-block: .6em; }
+#flight .flightRow .jobInfo { font-size: .9em; flex: 0 1 40%; }
+#flight .jobInfo + b { min-width: 8em; text-align: right; max-width: 22%; }
+#flight [data-metal] { color: var(--purple); }
+.flightTag { min-width: 3.2em; font: 600 .85em ui-monospace,monospace; }
+.flightState { text-align: right; max-width: 36%; font-size: .9em; }
+.flightState span { display: block; }
+#flight .flightTabs button { white-space: nowrap; padding: .25em .55em .48em; border-radius: 0; font-size: 1em; }
+#flight [aria-pressed=true] { color: white; border-bottom: 2px solid var(--purple); }
+.flightTabs b { color: var(--purple); }
+.flightRail { display: flex; flex: 1; align-items: center; min-height: 0; }
+#flight .flightStop { flex: 1; min-width: 0; position: relative; display: grid; grid-template-columns: minmax(0,1fr); gap: .08em;
+  font-size: .89em; padding: 0; text-align: center; justify-items: center; }
+.flightStop::before { content: ""; position: absolute; height: 2px; top: .42em; left: 0; right: 0; background: #50515e; }
+.flightStop:first-child::before { left: 50%; }
+.flightStop:last-child::before { right: 50%; }
+.flightStop i { width: .96em; height: .96em; border-radius: 50%; position: relative; border: 2px solid currentColor;
+  background: var(--card); box-shadow: 0 0 0 .26em var(--card); margin-bottom: .32em; }
+.flightStop:last-child i { background: currentColor; }
+.flightStop b { color: var(--text); font-size: 1.08em; }
+.flightStop span { white-space: nowrap; color: #d4d5df; font-size: .95em; }
+.flightStop span:last-child { font-size: .88em; color: var(--dim); }
+.flightEmpty { display: grid; place-content: center; text-align: center; height: 100%; color: var(--dim); gap: .28em; }
+.flightEmpty b { color: var(--text); }
+.flightJump { grid-column: 1/-1; }
+#flight .flightJump button { font-size: 1em; }
+#flight .continued { font-size: .95em; white-space: pre-wrap; }
+@media (max-width: 1050px) {
+  #flightTitle span, #status { display: none; }
+  .flightGroup i { width: 17%; }
+  .flightCard { padding-inline: .7em; }
+}
+@media (max-width: 899px), (max-height: 659px) {
+  #flight.focused { grid-template-rows: auto minmax(0,1fr); }
+  #flight .flightHead, #flight .flightFoot { flex-wrap: wrap; gap: .25em; }
+  .flightTabs { gap: .12em; }
+  .flightGroup span { width: auto; max-width: 45%; }
+  .flightGroup i, .flightMode #flightTitle { display: none; }
+  #flight .flightTabs button { padding: .25em; font-size: .91em; }
+}
+@media (max-width: 620px) {
+  header { gap: .25rem; padding-inline: .5rem; }
+  header .switch button { padding-inline: .32em; white-space: nowrap; }
+  header nav button { padding: .23em; }
+  #flight { padding-inline: .65em; }
+}

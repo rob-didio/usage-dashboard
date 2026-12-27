@@ -3,15 +3,21 @@
 (() => {
   const panel = $("reviews");
   const tab = $("reviewsTab");
-  function select(reviews) {
+  function select(view) {
+    const reviews = view === "reviews", flight = view === "flight";
+    $("flight").hidden = !flight;
+    $("flightTab").setAttribute("aria-pressed",flight);
+    document.body.classList.toggle("flightMode",flight);
+    send("flight",flight ? "on" : "off");
     panel.hidden = !reviews;
     if (reviews) updateAges();
     document.body.classList.toggle("reviewMode", reviews);
     tab.setAttribute("aria-pressed", reviews);
-    $("usageTab").setAttribute("aria-pressed", !reviews);
+    $("usageTab").setAttribute("aria-pressed", view === "usage");
   }
-  tab.onclick = () => select(true);
-  $("usageTab").onclick = () => select(false);
+  tab.onclick = () => select("reviews");
+  $("flightTab").onclick = () => select("flight");
+  $("usageTab").onclick = () => select("usage");
   panel.onclick = event => {
     const edit = event.target.closest("[data-edit]");
     if (edit) editReview(edit.dataset.edit);

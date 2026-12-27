@@ -11,10 +11,13 @@
   <script defer src="dashboard.js"></script>
   <script defer src="threads.js"></script>
   <script defer src="reviews.js"></script>
+  <link rel="stylesheet" href="flight.css">
+  <script defer src="flight.js"></script>
 </head>
 <body>
   <header>
-    <div class="switch views" role="group" aria-label="Dashboard view"><button id="usageTab" aria-pressed="true" aria-controls="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M4 19v-7M12 19V4"/><path stroke="#67d6bc" d="M20 19V9"/></svg>Usage</button><button id="reviewsTab" aria-controls="reviews" aria-pressed="false">Reviews</button></div>
+    <div class="switch views" role="group" aria-label="Dashboard view"><button id="usageTab" aria-pressed="true" aria-controls="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M4 19v-7M12 19V4"/><path stroke="#67d6bc" d="M20 19V9"/></svg>Usage</button><button id="reviewsTab" aria-controls="reviews" aria-pressed="false">Reviews</button><button id="flightTab" aria-pressed="false" aria-controls="flight">In Flight</button></div>
+    <div id="flightTitle"></div>
     <span id="status">Reading T3 Code…</span>
     <div class="switch">
       <button id="remaining" aria-pressed="true">Remaining</button>
@@ -53,6 +56,7 @@
     <span id="legend"><i></i> Window pace</span>
     <time></time>
   </footer>
+  <div id="flight" hidden>Reading local project data…</div>
   <div id="reviews" hidden>Reading local review data…</div>
   </div>
   <dialog id="reviewEditor" aria-labelledby="reviewHeading">
