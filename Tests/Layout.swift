@@ -1,6 +1,7 @@
 // Offscreen checks using the same WebKit and bundled resources as the Mac app.
 import AppKit
 import WebKit
+import SQLite3
 
 @main @MainActor
 final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
@@ -8,15 +9,19 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     var web: WKWebView!
     var saved = "{}"
     var openedThreads = [String]()
+    private let fixture = URL(fileURLWithPath:".build",isDirectory:true).absoluteURL
+        .appendingPathComponent(UUID().uuidString)
+    private lazy var flight = FlightBridge(home:fixture.path,repository:"sample/project")
     static func main() {
         let app = NSApplication.shared
         let config = WKWebViewConfiguration()
         config.userContentController.add(runner, name: "dashboard")
+        config.userContentController.addScriptMessageHandler(runner.flight,contentWorld:.page,name:"flight")
         runner.web = WKWebView(frame: NSRect(x:0, y:0, width:1280, height:800), configuration: config)
         runner.web.navigationDelegate = runner
         let url = URL(fileURLWithPath: ".build/Usage Dashboard.app/Contents/Resources/index.html")
         runner.web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-        DispatchQueue.main.asyncAfter(deadline:.now()+25) { print("Layout check timed out"); exit(1) }
+        DispatchQueue.main.asyncAfter(deadline:.now()+120) { print("Layout check timed out"); exit(1) }
         app.run()
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -27,7 +32,65 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { do { try await check() } catch { print(error); exit(1) } }
     }
+    // Exercise the shipped WebKit request/reply path before any usage or
+    // review delivery. A direct receiveFlight fixture cannot catch a blocked read.
+    private func checkFlightBridge() async throws {
+        let directory = fixture.appendingPathComponent(".t3/userdata")
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        var db: OpaquePointer?
+        precondition(sqlite3_open(directory.appendingPathComponent("statev2.sqlite").path,&db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        func sql(_ query: String) {
+            precondition(sqlite3_exec(db,query,nil,nil,nil) == SQLITE_OK, String(cString:sqlite3_errmsg(db)))
+        }
+        let root = fixture.path.replacingOccurrences(of:"'",with:"''")+"/project"
+        let url = "https://github.com/sample/project/pull/7"
+        sql("""
+            CREATE TABLE projection_projects(project_id,workspace_root,deleted_at,archived_at);
+            CREATE TABLE orchestration_v2_projection_threads(project_id,thread_id,updated_at,payload_json,deleted_at,archived_at);
+            INSERT INTO projection_projects VALUES ('p','\(root)',NULL,NULL);
+            INSERT INTO orchestration_v2_projection_threads VALUES ('p','a','now',
+              '{"pullRequests":[{"url":"\(url)","repository":"sample/project","host":"github.com","number":7,
+              "snapshot":{"title":"Cold start","state":"open","baseBranch":"main","headBranch":"test"}}]}',NULL,NULL);
+            """)
+        let key = try await web.callAsyncJavaScript("""
+            document.getElementById("flightTab").click();
+            const ready = () => document.querySelector("#flight [data-tab=direct]");
+            const deadline = Date.now()+8000;
+            while (!ready() && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,30));
+            if (!ready() || document.querySelectorAll("#flight .flightCard").length !== 3)
+                throw new Error("Cold In Flight click did not render");
+            ready().click();
+            if (!document.querySelector("#flight").innerText.includes("Cold start")) throw new Error("Missing cold PR");
+            return document.querySelector("#flight [data-link]").dataset.link;
+            """,arguments:[:],in:nil,contentWorld:.page) as? String
+        precondition(flight.links[key ?? ""]?.absoluteString == url)
+        sql("UPDATE orchestration_v2_projection_threads SET payload_json=replace(payload_json,'Cold start','Updated')")
+        web.frame.size = NSSize(width:1800,height:1169)
+        _ = try await web.callAsyncJavaScript("""
+            await window.refreshFlight();
+            const panel = document.getElementById("flight");
+            if (!panel.innerText.includes("Updated")) throw new Error("Manual project refresh stalled");
+            for (const id of ["usageTab","flightTab","reviewsTab","flightTab"]) document.getElementById(id).click();
+            await window.refreshFlight();
+            if (panel.hidden || !panel.innerText.includes("Updated")) throw new Error("Lost project view after switch");
+            const receive = window.receiveFlight;
+            window.receiveFlight = () => { throw new Error("Synthetic render failure"); };
+            await window.refreshFlight();
+            window.receiveFlight = receive;
+            const retry = panel.querySelector("[data-retry]");
+            if (!retry) throw new Error("Missing project retry");
+            retry.click();
+            await window.refreshFlight();
+            if (!panel.innerText.includes("Updated")) throw new Error("Retry failed");
+            panel.querySelector("[data-tab=staging]").click();
+            document.getElementById("usageTab").click();
+            """,arguments:[:],in:nil,contentWorld:.page)
+        print("Native In Flight startup, independent links, refresh, switching and retry passed")
+    }
+
     func check() async throws {
+        try await checkFlightBridge()
         let now = Date()
         let iso = ISO8601DateFormatter()
         func provider(_ id: String, _ driver: String, _ name: String, _ plan: String, _ windows: [(String,Double,Int)]) -> [String:Any] {
@@ -368,16 +431,19 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             const test = JSON.parse(json);
             const limits = test[0].usageLimits;
             limits.checkedAt = new Date(before - 899500).toISOString();
-            limits.windows[0].resetsAt = new Date(before + 2300).toISOString();
+            limits.windows[0].resetsAt = new Date(before + 4300).toISOString();
             const payload = {personalMac:"test",snapshot:true,data:JSON.stringify(test),settings:"{}",screens:[]};
             window.receive(payload);
             const next = () => document.querySelector('#next b').textContent;
             const first = next();
             if (document.querySelector('.age.stale')) throw new Error("Stale too early");
-            await new Promise(resolve => setTimeout(resolve, 1600));
+            // Offscreen WebKit can coalesce timers under load. Wait for the
+            // actual tick, still requiring both changes before the reset.
+            while ((first === next() || !document.querySelector('.age.stale')) && Date.now() < before + 4000)
+                await new Promise(resolve => setTimeout(resolve, 100));
             if (first === next() || !document.querySelector('.age.stale')) throw new Error("Live tick failed");
             const expired = () => document.querySelector('.expired')?.textContent.includes('Awaiting update');
-            const deadline = before + 6500;
+            const deadline = before + 9500;
             while (!expired() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
             if (!expired()) throw new Error('Reset did not expire');
             limits.checkedAt = new Date().toISOString();
@@ -540,8 +606,24 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
                 throw new Error("Empty dashboard cannot be configured");
             document.querySelector("#board button").click();
             if (!document.querySelector("#accounts").open) throw new Error("Empty dashboard editor did not open");
+            document.querySelector("#accounts").close();
             """, arguments:[:],in:nil,contentWorld:.page)
         print("Account layout, saved settings and responsive Threads placement passed")
+        let flightTest = try String(contentsOfFile:"Tests/FlightLayout.js",encoding:.utf8)
+        let sizes = NSScreen.screens.map { $0.frame.size } + [
+            NSSize(width:1280,height:720), NSSize(width:1440,height:900),
+            NSSize(width:1920,height:1080), NSSize(width:520,height:440)]
+        for size in sizes {
+            web.frame.size = size
+            _ = try await web.callAsyncJavaScript(flightTest,arguments:[:],in:nil,contentWorld:.page)
+            print("In Flight pagination and keyboard checks passed",size)
+        }
+        web.frame.size = NSSize(width:1800,height:1169)
+        _ = try await web.callAsyncJavaScript(flightTest,arguments:["sampleMode":true],in:nil,contentWorld:.page)
+        let queueCapture = try await web.takeSnapshot(configuration:nil)
+        let queueImage = NSBitmapImageRep(data:queueCapture.tiffRepresentation!)!
+        try queueImage.representation(using:.png,properties:[:])!.write(to:
+            URL(fileURLWithPath:".build/colab-queue-sample.png"))
         exit(0)
     }
 }

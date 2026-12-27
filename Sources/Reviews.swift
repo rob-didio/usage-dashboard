@@ -9,6 +9,10 @@ struct Reviews {
         var gates = [[String:String]]()
         var gateWarning = false
         var links = [String:URL]()
+        // Local-only metadata, never included in the Reviews payload.
+        var roots = [String:Set<String>]()
+        var projects = [String:String]()
+        var branches = [String:Set<String>]()
         enum CodingKeys: CodingKey { case requests, pulls, threads, gates, gateWarning }
     }
 
@@ -32,14 +36,14 @@ struct Reviews {
         return url
     }
 
-    static func read(_ directory: URL) -> Snapshot {
+    static func read(_ directory: URL, flightOnly: Bool = false) -> Snapshot {
         var result = Snapshot()
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         guard sqlite3_open_v2(directory.appendingPathComponent("statev2.sqlite").path, &db,
                               SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nil) == SQLITE_OK else { return result }
         sqlite3_busy_timeout(db, 150)
-        let environment = (try? String(contentsOf:directory.appendingPathComponent("environment-id"),
+        let environment = flightOnly ? "" : (try? String(contentsOf:directory.appendingPathComponent("environment-id"),
                                        encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
         func rows(_ sql: String) -> [[String:String]]? {
             var stmt: OpaquePointer?
@@ -71,38 +75,56 @@ struct Reviews {
                 }
             }
         }
-        let fields = "t.project_id AS projectID, p.title AS project, t.thread_id AS id, t.title AS thread"
+        let fields = flightOnly ? "t.project_id AS projectID" :
+            "t.project_id AS projectID, p.title AS project, t.thread_id AS id, t.title AS thread"
         let source = """
         FROM orchestration_v2_projection_threads t
         JOIN projection_projects p ON p.project_id=t.project_id
           AND p.deleted_at IS NULL AND p.archived_at IS NULL
           AND t.deleted_at IS NULL AND t.archived_at IS NULL
         """
-        result.threads = rows("""
-        SELECT \(fields) \(source) ORDER BY p.title, t.created_at DESC, t.thread_id
-        """)
-        result.requests = rows("""
-        SELECT \(fields), r.runtime_request_id AS requestID, r.kind, r.created_at AS stamp
-        \(source) JOIN orchestration_v2_projection_runtime_requests r ON r.thread_id=t.thread_id
-        WHERE r.status='pending' AND r.resolved_at IS NULL ORDER BY r.created_at DESC
-        """)
+        if !flightOnly {
+            result.threads = rows("""
+            SELECT \(fields) \(source) ORDER BY p.title, t.created_at DESC, t.thread_id
+            """)
+            result.requests = rows("""
+            SELECT \(fields), r.runtime_request_id AS requestID, r.kind, r.created_at AS stamp
+            \(source) JOIN orchestration_v2_projection_runtime_requests r ON r.thread_id=t.thread_id
+            WHERE r.status='pending' AND r.resolved_at IS NULL ORDER BY r.created_at DESC
+            """)
+        }
         // Select only structured fields. Never inspect request payloads, messages or plan text.
         result.pulls = rows("""
         SELECT \(fields), j.value->>'$.host' AS host, j.value->>'$.repository' AS repo,
           j.value->>'$.number' AS number, j.value->>'$.url' AS url,
           j.value->>'$.snapshot.state' AS state, j.value->>'$.snapshot.title' AS title,
           j.value->>'$.snapshot.syncedAt' AS stamp, j.value->>'$.snapshot.isDraft' AS draft,
+          j.value->>'$.snapshot.baseBranch' AS base, j.value->>'$.snapshot.headBranch' AS head,
+          j.value->>'$.snapshot.mergedAt' AS mergedAt,
           j.value->>'$.snapshot.reviewDecision' AS decision, j.value->>'$.snapshot.checksState' AS checks
         \(source) JOIN json_each(t.payload_json,'$.pullRequests') j
         WHERE j.value->>'$.source' IS NOT 'stack-dismissed'
         ORDER BY stamp DESC, t.updated_at DESC, t.thread_id
         """)
         if let roots = rows("""
-            SELECT \(fields), coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root) AS root
+            SELECT \(fields), coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root) AS root,
+              t.payload_json->>'$.branch' AS branch
             \(source)
             """) {
-            readGates(roots,into:&result)
+            if flightOnly {
+                for row in roots {
+                    if let id = row["projectID"], let root = row["root"] {
+                        result.roots[id,default:[]].insert(root)
+                        if let branch = row["branch"] { result.branches[root,default:[]].insert(branch) }
+                    }
+                }
+            } else { readGates(roots,into:&result) }
         } else { result.gateWarning = true }
+        if flightOnly {
+            for row in rows("SELECT project_id AS projectID, workspace_root AS root FROM projection_projects WHERE deleted_at IS NULL AND archived_at IS NULL") ?? [] {
+                if let id = row["projectID"], let root = row["root"] { result.projects[id] = root }
+            }
+        }
         return result
     }
 
@@ -142,6 +164,7 @@ struct Reviews {
                       var row = rows.first(where: { $0["id"] == gate.thread && $0["projectID"] == gate.project }),
                       row["threadKey"] != nil else { continue }
                 row.removeValue(forKey:"root")
+                row.removeValue(forKey:"branch")
                 if let pr = gate.pr {
                     let matches = (result.pulls ?? []).filter {
                         $0["projectID"] == gate.project && $0["host"] == "github.com" &&

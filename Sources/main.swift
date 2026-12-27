@@ -28,6 +28,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
                                           in:nil, in:.page, completionHandler:nil)
         }
     }
+    private let flight = FlightBridge()
     private var threadLinks = [String:URL]()
     private var reviewLinks = [String:URL]()
     private var personalMac: UUID? {
@@ -65,6 +66,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(self, name: "dashboard")
+        config.userContentController.addScriptMessageHandler(flight, contentWorld:.page, name:"flight")
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.underPageBackgroundColor = NSColor(white: 0.07, alpha: 1)
@@ -120,7 +122,12 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { refresh() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if CommandLine.arguments.contains("--in-flight") {
+            webView.evaluateJavaScript("document.getElementById('flightTab').click()")
+        }
+        refresh()
+    }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
 
@@ -149,6 +156,19 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
     @objc private func wake(_ notification: Notification) { refresh() }
 
     @objc func refresh() {
+        web.callAsyncJavaScript("""
+            if (document.getElementById("flight")?.hidden !== false) return 0;
+            await window.refreshFlight();
+            await new Promise(requestAnimationFrame);
+            return [...document.querySelectorAll("#flight .flightCard")].filter(card =>
+                card.clientHeight > 0 && card.scrollHeight <= card.clientHeight + 1 &&
+                card.scrollWidth <= card.clientWidth + 1 && card.getBoundingClientRect().bottom <= innerHeight).length;
+            """,arguments:[:],in:nil,in:.page) { [weak self] result in
+                guard CommandLine.arguments.contains("--in-flight"), let self else { return }
+                // Only report the layout, never project data or script errors.
+                let count = (try? result.get()) as? Int ?? 0
+                fputs("In Flight rendered \(count) visible cards, fullscreen=\(self.fullscreen).\n",stderr)
+            }
         monitor.refresh(environment: personalMac)
     }
 
@@ -180,8 +200,9 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScri
             }
         case "reviewAssignments":
             if let value = body["value"] { defaults.set(value, forKey:"reviewAssignments") }
-        case "threadLink", "reviewLink":
-            let links = body["action"] == "threadLink" ? threadLinks : reviewLinks
+        case "threadLink", "reviewLink", "flightLink":
+            let links = body["action"] == "flightLink" ? flight.links :
+                (body["action"] == "threadLink" ? threadLinks : reviewLinks)
             guard let key = body["value"], let url = links[key] else { return }
             if url.scheme == "t3code" {
                 guard let app = NSRunningApplication.runningApplications(withBundleIdentifier:"com.t3tools.t3code").first,

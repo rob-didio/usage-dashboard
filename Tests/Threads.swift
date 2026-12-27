@@ -315,6 +315,7 @@ import SQLite3
         precondition(closed.gates.isEmpty)
         try FileManager.default.setAttributes([.posixPermissions:0o644],ofItemAtPath:handoff.path)
         precondition(Reviews.read(dir).gateWarning)
+        try testInFlight(dir)
         print("Review projections and safe external destinations passed")
         print("Thread costs, quota windows, model filters, live usage and settlement passed")
     }
