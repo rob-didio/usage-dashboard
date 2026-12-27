@@ -40,6 +40,7 @@ if (typeof sampleMode !== "undefined" && sampleMode) {
   sample.pulls.push(...many(10,i => pull(20+i,"epic/"+(i%5+1)+"-"+groups[i%5])),
     pull(31,"main"),pull(32,"main"),...recent.map((title,i)=>({...pull(50-i,"main"),title,state:"merged"})));
   document.getElementById("flightTab").click();
+  await window.refreshFlight();
   window.receiveFlight(JSON.stringify({...sample,configured:true,name:"SAMPLE DATA",
     revisions:recent.map((_,i)=>({time:now-480*(i+1),sha:String(8-i).repeat(40),number:50-i,merge:true}))}));
   find("[data-back=overview]")?.click();
@@ -65,6 +66,7 @@ report.metal.items[0].title = long.slice(0,140);
 report.metal.items[0].detail = long.slice(0,140);
 const update = () => window.receiveFlight(JSON.stringify(report));
 document.getElementById("flightTab").click();
+await window.refreshFlight();
 update();
 const compactView = !!find(".flightJump");
 fits();

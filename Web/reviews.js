@@ -8,12 +8,12 @@
     $("flight").hidden = !flight;
     $("flightTab").setAttribute("aria-pressed",flight);
     document.body.classList.toggle("flightMode",flight);
-    send("flight",flight ? "on" : "off");
     panel.hidden = !reviews;
     if (reviews) updateAges();
     document.body.classList.toggle("reviewMode", reviews);
     tab.setAttribute("aria-pressed", reviews);
     $("usageTab").setAttribute("aria-pressed", view === "usage");
+    if (flight) window.refreshFlight();
   }
   tab.onclick = () => select("reviews");
   $("flightTab").onclick = () => select("flight");

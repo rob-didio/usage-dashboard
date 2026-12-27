@@ -471,18 +471,7 @@ final class ThreadMonitor {
     private let receive: (String,[String:URL]) -> Void
     private var timer: DispatchSourceTimer?
     var receiveReviews: ((String,[String:URL]) -> Void)?
-    var receiveFlight: ((String) -> Void)?
-    private let flight = InFlight(repository:UserDefaults.standard.string(forKey:"flightRepository") ?? "")
-    private var showingFlight = false
-    private var lastFlight = Date.distantPast
     private var priorReviews: String?
-
-    func showFlight(_ enabled: Bool) {
-        queue.async { [self] in
-            showingFlight = enabled
-            if enabled { lastFlight = .distantPast; sample() }
-        }
-    }
     private var prior: String?
     private var priorLinks = [String:URL]()
     private var failures = 0
@@ -518,12 +507,6 @@ final class ThreadMonitor {
             if force || priorReviews != json {
                 priorReviews = json
                 receiveReviews?(json,reviews.links)
-            }
-        }
-        if showingFlight && (force || Date().timeIntervalSince(lastFlight) >= 15) {
-            lastFlight = Date()
-            if let data = try? encoder.encode(flight.read(reviews)) {
-                receiveFlight?(String(decoding:data,as:UTF8.self))
             }
         }
         let value: String

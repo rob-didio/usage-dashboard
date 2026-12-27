@@ -21,7 +21,7 @@ FILES = """
 LICENSE Makefile README.md RELEASING.md THIRD_PARTY_NOTICES.md assets/icon.svg
 Sources/Info.plist Sources/main.swift Sources/Attribution.swift
 Sources/CacheMonitor.swift Sources/EnvironmentCache.swift Sources/ModelRates.swift
-Sources/PersonalUsage.swift Sources/Provider.swift Sources/ThreadUsage.swift Sources/Reviews.swift Sources/InFlight.swift Sources/MainHistory.swift
+Sources/PersonalUsage.swift Sources/Provider.swift Sources/ThreadUsage.swift Sources/Reviews.swift Sources/InFlight.swift Sources/MainHistory.swift Sources/FlightBridge.swift
 Tests/Cache.swift Tests/Layout.swift Tests/FlightLayout.js Tests/Threads.swift Tests/FlightRecords.swift
 Tests/attribution.test.js Tests/limits.test.js Tests/test_release.py
 Tools/review_gate.py Tests/test_review_gate.py Tools/QuitBuild.swift Tools/Icon.swift Tools/release.py Tools/package_app.py Tools/prepare_release.py

@@ -36,14 +36,14 @@ struct Reviews {
         return url
     }
 
-    static func read(_ directory: URL) -> Snapshot {
+    static func read(_ directory: URL, flightOnly: Bool = false) -> Snapshot {
         var result = Snapshot()
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         guard sqlite3_open_v2(directory.appendingPathComponent("statev2.sqlite").path, &db,
                               SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nil) == SQLITE_OK else { return result }
         sqlite3_busy_timeout(db, 150)
-        let environment = (try? String(contentsOf:directory.appendingPathComponent("environment-id"),
+        let environment = flightOnly ? "" : (try? String(contentsOf:directory.appendingPathComponent("environment-id"),
                                        encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
         func rows(_ sql: String) -> [[String:String]]? {
             var stmt: OpaquePointer?
@@ -75,21 +75,24 @@ struct Reviews {
                 }
             }
         }
-        let fields = "t.project_id AS projectID, p.title AS project, t.thread_id AS id, t.title AS thread"
+        let fields = flightOnly ? "t.project_id AS projectID" :
+            "t.project_id AS projectID, p.title AS project, t.thread_id AS id, t.title AS thread"
         let source = """
         FROM orchestration_v2_projection_threads t
         JOIN projection_projects p ON p.project_id=t.project_id
           AND p.deleted_at IS NULL AND p.archived_at IS NULL
           AND t.deleted_at IS NULL AND t.archived_at IS NULL
         """
-        result.threads = rows("""
-        SELECT \(fields) \(source) ORDER BY p.title, t.created_at DESC, t.thread_id
-        """)
-        result.requests = rows("""
-        SELECT \(fields), r.runtime_request_id AS requestID, r.kind, r.created_at AS stamp
-        \(source) JOIN orchestration_v2_projection_runtime_requests r ON r.thread_id=t.thread_id
-        WHERE r.status='pending' AND r.resolved_at IS NULL ORDER BY r.created_at DESC
-        """)
+        if !flightOnly {
+            result.threads = rows("""
+            SELECT \(fields) \(source) ORDER BY p.title, t.created_at DESC, t.thread_id
+            """)
+            result.requests = rows("""
+            SELECT \(fields), r.runtime_request_id AS requestID, r.kind, r.created_at AS stamp
+            \(source) JOIN orchestration_v2_projection_runtime_requests r ON r.thread_id=t.thread_id
+            WHERE r.status='pending' AND r.resolved_at IS NULL ORDER BY r.created_at DESC
+            """)
+        }
         // Select only structured fields. Never inspect request payloads, messages or plan text.
         result.pulls = rows("""
         SELECT \(fields), j.value->>'$.host' AS host, j.value->>'$.repository' AS repo,
@@ -108,16 +111,19 @@ struct Reviews {
               t.payload_json->>'$.branch' AS branch
             \(source)
             """) {
-            for row in roots {
-                if let id = row["projectID"], let root = row["root"] {
-                    result.roots[id,default:[]].insert(root)
-                    if let branch = row["branch"] { result.branches[root,default:[]].insert(branch) }
+            if flightOnly {
+                for row in roots {
+                    if let id = row["projectID"], let root = row["root"] {
+                        result.roots[id,default:[]].insert(root)
+                        if let branch = row["branch"] { result.branches[root,default:[]].insert(branch) }
+                    }
                 }
-            }
-            readGates(roots,into:&result)
+            } else { readGates(roots,into:&result) }
         } else { result.gateWarning = true }
-        for row in rows("SELECT project_id AS projectID, workspace_root AS root FROM projection_projects WHERE deleted_at IS NULL AND archived_at IS NULL") ?? [] {
-            if let id = row["projectID"], let root = row["root"] { result.projects[id] = root }
+        if flightOnly {
+            for row in rows("SELECT project_id AS projectID, workspace_root AS root FROM projection_projects WHERE deleted_at IS NULL AND archived_at IS NULL") ?? [] {
+                if let id = row["projectID"], let root = row["root"] { result.projects[id] = root }
+            }
         }
         return result
     }

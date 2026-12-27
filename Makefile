@@ -20,7 +20,7 @@ $(CONTENTS)/MacOS/Dashboard: Sources/*.swift Sources/Info.plist LICENSE THIRD_PA
 
 run: build
 	swift -module-cache-path .build/modules Tools/QuitBuild.swift $(APP)
-	open $(APP)
+	open $(APP) $(OPEN_ARGS)
 
 test: build
 	$(SWIFT) Sources/Provider.swift Sources/EnvironmentCache.swift Sources/CacheMonitor.swift Sources/Attribution.swift Sources/PersonalUsage.swift Tests/Cache.swift -o .build/test-cache
@@ -31,5 +31,5 @@ test: build
 
 .PHONY: layout
 layout: build
-	$(SWIFT) -parse-as-library Tests/Layout.swift -o .build/test-layout
+	$(SWIFT) -parse-as-library Sources/FlightBridge.swift Sources/Reviews.swift Sources/InFlight.swift Sources/MainHistory.swift Tests/Layout.swift -o .build/test-layout
 	.build/test-layout

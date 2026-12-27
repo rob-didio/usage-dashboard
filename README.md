@@ -94,6 +94,8 @@ In Flight follows one local T3 project on the selected display. Set its exact Gi
 defaults write local.usage-dashboard.mac flightRepository -string example/project
 ```
 
+To open the development build directly on this tab, run `make run OPEN_ARGS="--args --in-flight"`. Project reads, PR links and manual refresh work independently of the Usage scan. If the local bridge fails or takes more than ten seconds, use **Retry** or wait for the next automatic refresh.
+
 The overview shows the last five merges into local `main`, reported Colab jobs and PRs grouped by destination. Select an epic to follow nested branches, or choose **Into main** for direct PRs. **Expand** uses the whole screen for a section. Use Previous and Next or the arrow keys to page through it. Escape returns to the previous level. On small windows, switch sections above the list. The dashboard never dispatches tests, refreshes Git refs or asks a provider to do work.
 
 - PRs come from active T3 threads. The latest cached sync for each PR wins. An unknown sync time or one over an hour old is flagged as stale. Even recent data may lag GitHub. Checks and reviews describe the cache and do not establish merge readiness. A PR link opens the validated destination externally.

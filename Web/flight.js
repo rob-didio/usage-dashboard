@@ -325,7 +325,8 @@
     const button = event.target.closest("button");
     if (!button) return;
     const d = button.dataset;
-    if (d.link && event.isTrusted) send("reviewLink",d.link);
+    if (d.link && event.isTrusted) send("flightLink",d.link);
+    if (d.retry) return window.refreshFlight();
     if (d.metal) {
       metalDetail = d.metal === "open";
       render(b => b.dataset.metal);
@@ -373,6 +374,28 @@
       scheduleExpiry();
     }, Math.min(2147483647,(next-current)*1000+10));
   }
+  // Coalesce startup, full-screen and manual refreshes. A failed bridge
+  // request leaves the tab usable and the next refresh can recover.
+  let pending;
+  window.refreshFlight = () => {
+    if (panel.hidden) return;
+    if (pending) return pending;
+    let timeout;
+    const deadline = new Promise((_,reject) => { timeout = setTimeout(reject,10000); });
+    pending = Promise.race([deadline,Promise.resolve().then(() =>
+      window.webkit.messageHandlers.flight.postMessage("read"))])
+      .then(window.receiveFlight)
+      .catch(() => {
+        clearTimeout(expiry);
+        data = undefined;
+        $("flightTitle").textContent = "In Flight";
+        panel.innerHTML = '<div class="flightCard whole"><div class="flightEmpty">Project data unavailable' +
+          '<button class="accent" data-retry="true">Retry</button></div></div>';
+      })
+      .finally(() => { clearTimeout(timeout); pending = undefined; });
+    return pending;
+  };
+  setInterval(window.refreshFlight,16000);
   window.receiveFlight = json => {
     data = JSON.parse(json);
     scheduleExpiry();

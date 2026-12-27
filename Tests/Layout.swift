@@ -1,6 +1,7 @@
 // Offscreen checks using the same WebKit and bundled resources as the Mac app.
 import AppKit
 import WebKit
+import SQLite3
 
 @main @MainActor
 final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
@@ -8,10 +9,14 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     var web: WKWebView!
     var saved = "{}"
     var openedThreads = [String]()
+    private let fixture = URL(fileURLWithPath:".build",isDirectory:true).absoluteURL
+        .appendingPathComponent(UUID().uuidString)
+    private lazy var flight = FlightBridge(home:fixture.path,repository:"sample/project")
     static func main() {
         let app = NSApplication.shared
         let config = WKWebViewConfiguration()
         config.userContentController.add(runner, name: "dashboard")
+        config.userContentController.addScriptMessageHandler(runner.flight,contentWorld:.page,name:"flight")
         runner.web = WKWebView(frame: NSRect(x:0, y:0, width:1280, height:800), configuration: config)
         runner.web.navigationDelegate = runner
         let url = URL(fileURLWithPath: ".build/Usage Dashboard.app/Contents/Resources/index.html")
@@ -27,7 +32,65 @@ final class Layout: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { do { try await check() } catch { print(error); exit(1) } }
     }
+    // Exercise the shipped WebKit request/reply path before any usage or
+    // review delivery. A direct receiveFlight fixture cannot catch a blocked read.
+    private func checkFlightBridge() async throws {
+        let directory = fixture.appendingPathComponent(".t3/userdata")
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        var db: OpaquePointer?
+        precondition(sqlite3_open(directory.appendingPathComponent("statev2.sqlite").path,&db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        func sql(_ query: String) {
+            precondition(sqlite3_exec(db,query,nil,nil,nil) == SQLITE_OK, String(cString:sqlite3_errmsg(db)))
+        }
+        let root = fixture.path.replacingOccurrences(of:"'",with:"''")+"/project"
+        let url = "https://github.com/sample/project/pull/7"
+        sql("""
+            CREATE TABLE projection_projects(project_id,workspace_root,deleted_at,archived_at);
+            CREATE TABLE orchestration_v2_projection_threads(project_id,thread_id,updated_at,payload_json,deleted_at,archived_at);
+            INSERT INTO projection_projects VALUES ('p','\(root)',NULL,NULL);
+            INSERT INTO orchestration_v2_projection_threads VALUES ('p','a','now',
+              '{"pullRequests":[{"url":"\(url)","repository":"sample/project","host":"github.com","number":7,
+              "snapshot":{"title":"Cold start","state":"open","baseBranch":"main","headBranch":"test"}}]}',NULL,NULL);
+            """)
+        let key = try await web.callAsyncJavaScript("""
+            document.getElementById("flightTab").click();
+            const ready = () => document.querySelector("#flight [data-tab=direct]");
+            const deadline = Date.now()+8000;
+            while (!ready() && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,30));
+            if (!ready() || document.querySelectorAll("#flight .flightCard").length !== 3)
+                throw new Error("Cold In Flight click did not render");
+            ready().click();
+            if (!document.querySelector("#flight").innerText.includes("Cold start")) throw new Error("Missing cold PR");
+            return document.querySelector("#flight [data-link]").dataset.link;
+            """,arguments:[:],in:nil,contentWorld:.page) as? String
+        precondition(flight.links[key ?? ""]?.absoluteString == url)
+        sql("UPDATE orchestration_v2_projection_threads SET payload_json=replace(payload_json,'Cold start','Updated')")
+        web.frame.size = NSSize(width:1800,height:1169)
+        _ = try await web.callAsyncJavaScript("""
+            await window.refreshFlight();
+            const panel = document.getElementById("flight");
+            if (!panel.innerText.includes("Updated")) throw new Error("Manual project refresh stalled");
+            for (const id of ["usageTab","flightTab","reviewsTab","flightTab"]) document.getElementById(id).click();
+            await window.refreshFlight();
+            if (panel.hidden || !panel.innerText.includes("Updated")) throw new Error("Lost project view after switch");
+            const receive = window.receiveFlight;
+            window.receiveFlight = () => { throw new Error("Synthetic render failure"); };
+            await window.refreshFlight();
+            window.receiveFlight = receive;
+            const retry = panel.querySelector("[data-retry]");
+            if (!retry) throw new Error("Missing project retry");
+            retry.click();
+            await window.refreshFlight();
+            if (!panel.innerText.includes("Updated")) throw new Error("Retry failed");
+            panel.querySelector("[data-tab=staging]").click();
+            document.getElementById("usageTab").click();
+            """,arguments:[:],in:nil,contentWorld:.page)
+        print("Native In Flight startup, independent links, refresh, switching and retry passed")
+    }
+
     func check() async throws {
+        try await checkFlightBridge()
         let now = Date()
         let iso = ISO8601DateFormatter()
         func provider(_ id: String, _ driver: String, _ name: String, _ plan: String, _ windows: [(String,Double,Int)]) -> [String:Any] {
